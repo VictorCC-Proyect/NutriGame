@@ -1,0 +1,7 @@
+# Guardia Nutricia · sitio estático + API de partidas (Netlify Functions + Blobs)
+[build]
+  publish = "public"
+  command = "echo 'Sitio estático, sin compilación'"
+
+[functions]
+  node_bundler = "esbuild"
