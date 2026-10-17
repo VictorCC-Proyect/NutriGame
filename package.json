@@ -1,0 +1,9 @@
+{
+  "name": "guardia-nutricia",
+  "private": true,
+  "type": "module",
+  "description": "Simulador clínico de nutrición con partidas privadas en línea",
+  "dependencies": {
+    "@netlify/blobs": ">=8.1.0"
+  }
+}
