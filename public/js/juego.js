@@ -58,7 +58,7 @@ function preguntasRecordatorio(g,c){
   const sinGrasa=kcal-Math.round((porG.gra||0)*45);
   const cat=pct<90?ADEC[0]:pct<=110?ADEC[1]:ADEC[2];
   return[
-    NUM({id:'recKcal',etapa:'D',nivel:'basico',orden:3,etiqueta:'Evaluación dietética',
+    NUM({id:'recKcal',grupo:'recConv',etapa:'D',nivel:'basico',orden:3,etiqueta:'Evaluación dietética',
       enunciado:'Convierte el recordatorio cuantificado a equivalentes SMAE y calcula su aporte energético total.',unidad:'kcal',valor:kcal,tol:Math.max(40,kcal*0.04),
       pasos:`${det} = ${fmt(kcal)} kcal.`,
       errores:porG.gra?[{valor:sinGrasa,tol:20,por:'Olvidaste las grasas (aceite, crema, aguacate). Aunque sean porciones pequeñas, cada equivalente aporta 45 kcal: la grasa da 9 kcal/g frente a 4 kcal/g de hidratos y proteínas, por eso es la fuente que más se subestima en los recordatorios.'}]:[],
@@ -89,10 +89,13 @@ function planDe(c){
    1 genérica y 1 "fija"; al menos 1 de cálculo; PES con prioridad; peso extra a las
    preguntas que más has fallado (repaso espaciado; se desactiva en partidas para que
    todos reciban las mismas preguntas). Orden: etapas del PAN. */
-function armarPreguntas(pool,dif,g,neutral=false){
+function armarPreguntas(pool,dif,g,neutral=false,area='',tema=''){
   const n=dif==='basico'?3:4;
-  const ok=pool.filter(q=>rank(q.nivel)<=rank(dif));
-  const peso=q=>(q.nivel===dif?3:rank(dif)-rank(q.nivel)===1?1.4:0.6)*(q.generico?0.5:1)*(q.fija?0.6:1)*(neutral?1:1+1.5*(1-precision(state.qs[q.id])));
+  // ABCD (inicio) y Monitoreo (fin) van siempre; el resto se elige
+  const fijas=pool.filter(q=>q.siempre&&rank(q.nivel)<=rank(dif));
+  const ok=pool.filter(q=>!q.siempre&&rank(q.nivel)<=rank(dif));
+  // Peso: nivel de la pregunta × repaso Leitner (cajas bajas y vencidas salen más)
+  const peso=q=>(q.nivel===dif?3:rank(dif)-rank(q.nivel)===1?1.4:0.6)*(q.generico?0.5:1)*(q.fija?0.6:1)*(neutral?1:1+0.4*ltPesoQ(area,tema,q.id));
   const elegidas=[],grupos=new Set();let gen=0,fij=0;
   const puede=q=>!elegidas.includes(q)&&!(q.grupo&&grupos.has(q.grupo))&&!(q.generico&&gen>=1)&&!(q.fija&&fij>=1);
   const tomar=q=>{elegidas.push(q);if(q.grupo)grupos.add(q.grupo);if(q.generico)gen++;if(q.fija)fij++};
@@ -105,7 +108,8 @@ function armarPreguntas(pool,dif,g,neutral=false){
     tomar(pick);
   }
   const ord=q=>ETAPAS.findIndex(e=>e[0]===etapaDe(q));
-  return elegidas.sort((a,b)=>ord(a)-ord(b)||(a.orden||9)-(b.orden||9));
+  elegidas.sort((a,b)=>ord(a)-ord(b)||(a.orden||9)-(b.orden||9));
+  return[...fijas.filter(q=>q.siempre==='inicio'),...elegidas,...fijas.filter(q=>q.siempre==='fin')];
 }
 
 function newCase(area){
@@ -115,8 +119,8 @@ function newCase(area){
   for(let i=0;i<8;i++){
     const g=makeRng((Date.now()^Math.floor(Math.random()*1e9))+i*7919);
     const demo=S.demo&&!state.demo[area]&&temas.some(t=>t.id===S.demo.tema);
-    // Repaso espaciado: los temas con menor precisión salen más
-    const pesos=temas.map(t=>1+2*(1-precision(state.temasSt[area+'/'+t.id])));
+    // Repaso Leitner: los temas con preguntas en cajas bajas y vencidas salen más
+    const pesos=temas.map(t=>ltPesoTema(area,t.id));
     let r=g.rnd(0,pesos.reduce((a,b)=>a+b,0)),tema=temas[temas.length-1].id;
     for(let k=0;k<temas.length;k++){r-=pesos[k];if(r<=0){tema=temas[k].id;break}}
     if(demo)tema=S.demo.tema;
@@ -127,8 +131,9 @@ function newCase(area){
     Object.assign(c,{area,tema,areaName:S.nombre,isDemo:!!demo,uci:area==='uci'});
     c.planObj=planDe(c);
     if(c.recordatorio&&c.planObj)c.pool.push(...preguntasRecordatorio(g,c));
-    c.preguntas=armarPreguntas(c.pool,dif,g);
-    c.ui={step:0,results:[],answered:false,xp:0,pista:{},plan:null};
+    completarCaso(c,g);
+    c.preguntas=armarPreguntas(c.pool,dif,g,false,area,tema);
+    c.ui={step:0,results:[],scores:[],sel:{},t0:{},answered:false,xp:0,pista:{},plan:null};
     return c;
   }
   return null;
@@ -205,26 +210,48 @@ function renderCase(){
   body.querySelectorAll('[data-t]').forEach(b=>b.addEventListener('click',()=>{cTab=b.dataset.t;renderCase();body.scrollTop=0}));
 }
 
-/* ---------- 7. Evaluación ---------- */
-const corrTxt=q=>q.tipo==='num'?`${fmt(q.valor)}${q.unidad?' '+q.unidad:''}`:q.tipo==='pes'?`${q.ok.p} relacionado con ${q.ok.e}, evidenciado por ${q.ok.s}`:q.correcta;
+/* ---------- 7. Evaluación ----------
+   Cada respuesta produce un PUNTAJE de 0 a 1 (u.scores) y un booleano de
+   acierto completo (u.results = puntaje 1). El XP es proporcional al puntaje;
+   si la respuesta es perfecta y sin pista, hay bono por rapidez:
+   bono = base × 0.5 × (1 − tiempo/tiempo par). */
+const corrTxt=q=>q.tipo==='num'?`${fmt(q.valor)}${q.unidad?' '+q.unidad:''}`
+  :q.tipo==='pes'?`${q.ok.p} relacionado con ${q.ok.e}, evidenciado por ${q.ok.s}`
+  :q.tipo==='abcd'?q.items.map(x=>`${x.text} → ${x.category}`).join(' · ')
+  :q.tipo==='multi'?q.opciones.filter(o=>o.ok).map(o=>o.t).join(' · ')
+  :q.tipo==='r24'?Object.entries(q.porG).map(([k,v])=>`${SMAE_K[k].n} ${v}`).join(' · ')
+  :q.correcta;
 function parseNum(s){s=String(s).trim().replace(/\s/g,'');if(!s)return NaN;if(s.includes('.')&&s.includes(','))s=s.replace(/,/g,'');else if(/^\d{1,3}(,\d{3})+$/.test(s))s=s.replace(/,/g,'');else s=s.replace(',','.');return parseFloat(s)}
 const escA=t=>String(t).replace(/"/g,'&quot;');
+const TPAR={abcd:90,r24:300,pes:120,multi:60};
+const tPar=q=>TPAR[q.tipo]||90;
+const scoreCls=s=>s==null?'':s>=1?'ok':s>0?'mid':'bad';
 function tiraPAN(c){
   const presentes=new Set(c.preguntas.map(etapaDe)),actual=c.done?null:etapaDe(c.preguntas[c.ui.step]);
   return`<div class="pan" aria-label="Proceso de Atención Nutricia">${ETAPAS.map(([k,n])=>`<span class="${presentes.has(k)?'on':''} ${k===actual?'cur':''}" title="${n}">${k}</span>`).join('')}</div>`;
 }
 function renderEval(body){
   const c=current,u=c.ui,n=c.preguntas.length;
-  const dots=`<div class="dots">${c.preguntas.map((_,i)=>`<i class="${u.results[i]===true?'ok':u.results[i]===false?'bad':i===u.step&&!c.done?'cur':''}"></i>`).join('')}</div>`;
+  u.scores=u.scores||[];u.sel=u.sel||{};u.t0=u.t0||{};
+  const dots=`<div class="dots">${c.preguntas.map((_,i)=>`<i class="${u.scores[i]!=null?scoreCls(u.scores[i]):i===u.step&&!c.done?'cur':''}"></i>`).join('')}</div>`;
   if(c.done){renderResumen(body,dots);return}
   const q=c.preguntas[u.step],et=ETAPAS.find(e=>e[0]===etapaDe(q));
-  const xpq=XP_NIVEL[q.nivel]*(u.pista[u.step]?0.5:1);
+  if(!u.answered&&u.t0[u.step]==null)u.t0[u.step]=Date.now();
+  const xpq=XP_NIVEL[q.nivel]*(u.pista[u.step]?0.5:1),dis=u.answered?'disabled':'',sel=u.sel[u.step];
   let resp='';
-  if(q.tipo==='mc')resp=`<div class="opts">${q.opciones.map((o,i)=>`<button class="opt" data-i="${i}" ${u.answered?'disabled':''}><span class="k">${'ABCD'[i]}</span><span>${o.t}</span></button>`).join('')}</div>`;
-  else if(q.tipo==='num')resp=`<div class="numrow"><input id="numIn" type="text" inputmode="decimal" autocomplete="off" placeholder="Tu resultado" ${u.answered?'disabled':''} value="${u.answered&&u.numVal!=null?u.numVal:''}"><span class="unit">${q.unidad||''}</span><button class="btn primary" id="numOk" ${u.answered?'disabled':''}>Comprobar</button></div>`;
-  else resp=`<div class="pesf">${[['p','Problema (P)'],['e','Relacionado con… (E)'],['s','Evidenciado por… (S)']].map(([k,l])=>`<label class="field"><span>${l}</span><select id="pes-${k}" ${u.answered?'disabled':''}><option value="">Elige…</option>${q.partes[k].map(o=>`<option value="${escA(o)}" ${u.pesSel&&u.pesSel[k]===o?'selected':''}>${o}</option>`).join('')}</select></label>`).join('')}<button class="btn primary" id="pesOk" ${u.answered?'disabled':''}>Comprobar diagnóstico</button></div>`;
+  if(q.tipo==='mc')resp=`<div class="opts">${q.opciones.map((o,i)=>`<button class="opt" data-i="${i}" ${dis}><span class="k">${'ABCD'[i]}</span><span>${o.t}</span></button>`).join('')}</div>`;
+  else if(q.tipo==='num')resp=`<div class="numrow"><input id="numIn" type="text" inputmode="decimal" autocomplete="off" placeholder="Tu resultado" ${dis} value="${u.answered&&u.numVal!=null?u.numVal:''}"><span class="unit">${q.unidad||''}</span><button class="btn primary" id="numOk" ${dis}>Comprobar</button></div>`;
+  else if(q.tipo==='pes')resp=`<div class="pesf">${[['p','Problema (P)'],['e','Relacionado con… (E)'],['s','Evidenciado por… (S)']].map(([k,l])=>`<label class="field"><span>${l}</span><select id="pes-${k}" ${dis}><option value="">Elige…</option>${q.partes[k].map(o=>`<option value="${escA(o)}" ${u.pesSel&&u.pesSel[k]===o?'selected':''}>${o}</option>`).join('')}</select></label>`).join('')}<button class="btn primary" id="pesOk" ${dis}>Comprobar diagnóstico</button></div>`;
+  else if(q.tipo==='abcd'){const s=sel||{};
+    resp=`<div class="abcd">${q.items.map(it=>`<div class="abrow"><span class="abtxt">${it.text}</span><span class="abbtns" role="group" aria-label="Categoría">${['A','B','C','D'].map(k=>`<button class="abb ${s[it.id]===k?'on':''}" data-ab="${it.id}" data-k="${k}" title="${ABCD_N[k]}" aria-pressed="${s[it.id]===k}" ${dis}>${k}</button>`).join('')}</span></div>`).join('')}</div>
+      <p class="ref">A antropométrico · B bioquímico · C clínico · D dietético</p><button class="btn primary" id="abOk" ${dis}>Comprobar clasificación</button>`}
+  else if(q.tipo==='multi'){const s=sel||[];
+    resp=`<div class="opts multi">${q.opciones.map((o,i)=>`<button class="opt ${s[i]?'on':''}" data-m="${i}" aria-pressed="${!!s[i]}" ${dis}><span class="k">${s[i]?'✓':''}</span><span>${o.t}</span></button>`).join('')}</div><button class="btn primary" id="mOk" ${dis}>Comprobar selección</button>`}
+  else if(q.tipo==='r24'){const s=sel||{};
+    resp=`<div class="tblwrap"><table class="labs plan r24"><thead><tr><th>Grupo SMAE</th><th>Tus equiv.</th>${u.answered?'<th>Correcto</th>':''}</tr></thead><tbody>${SMAE.map(g=>`<tr data-r="${g.k}"><td>${g.n}</td><td><input class="eqin" data-g="${g.k}" type="number" inputmode="decimal" min="0" step="0.5" value="${s[g.k]||''}" ${dis} aria-label="Equivalentes de ${g.n}"></td>${u.answered?`<td class="v">${q.porG[g.k]||'—'}</td>`:''}</tr>`).join('')}</tbody></table></div>
+      <button class="btn primary" id="rOk" ${dis}>Comprobar conversión</button>`}
   body.innerHTML=`${tiraPAN(c)}${dots}
-    <div><div class="qhead"><span class="qstep">Pregunta ${u.step+1} de ${n} · ${et[0]} · ${et[1]}</span><span class="pill">${NIVEL_N[q.nivel]} · ${xpq} XP</span></div>
+    <div><div class="qhead"><span class="qstep">Pregunta ${u.step+1} de ${n} · ${et[0]} · ${et[1]}</span><span class="pill">${NIVEL_N[q.nivel]} · ${xpq} XP${u.pista[u.step]?'':` · +bono ⏱ ${tPar(q)} s`}</span></div>
     <h3 class="qtitle">${q.etiqueta}</h3><p class="qtxt">${q.enunciado}</p></div>${resp}
     <div class="rowbtn">${!u.answered?`<button class="btn ghost" id="qPista">${u.pista[u.step]?'Pista':'Ver pista (−50 % XP)'}</button>`:''}<button class="btn ghost" id="qTab">Tablet</button></div>
     <div>${u.pista[u.step]&&!u.answered?`<p class="hint">${q.pista}</p>`:''}</div><div id="qAfter"></div>`;
@@ -232,24 +259,54 @@ function renderEval(body){
   const pb=$('#qPista');if(pb)pb.onclick=()=>{u.pista[u.step]=true;renderCase()};
   if(q.tipo==='mc')body.querySelectorAll('.opt').forEach(b=>b.addEventListener('click',()=>answerMC(+b.dataset.i)));
   else if(q.tipo==='num'){$('#numOk').onclick=answerNum;if(!u.answered)setTimeout(()=>{const i=$('#numIn');if(i&&matchMedia('(pointer:fine)').matches)i.focus()},50)}
-  else $('#pesOk').onclick=answerPES;
+  else if(q.tipo==='pes')$('#pesOk').onclick=answerPES;
+  else if(q.tipo==='abcd'){
+    body.querySelectorAll('.abb').forEach(b=>b.addEventListener('click',()=>{if(u.answered)return;const s=u.sel[u.step]=u.sel[u.step]||{};s[b.dataset.ab]=b.dataset.k;
+      b.parentNode.querySelectorAll('.abb').forEach(x=>{const on=x===b;x.classList.toggle('on',on);x.setAttribute('aria-pressed',String(on))})}));
+    $('#abOk').onclick=answerABCD}
+  else if(q.tipo==='multi'){
+    body.querySelectorAll('[data-m]').forEach(b=>b.addEventListener('click',()=>{if(u.answered)return;const s=u.sel[u.step]=u.sel[u.step]||[];const i=+b.dataset.m;s[i]=!s[i];
+      b.classList.toggle('on',s[i]);b.setAttribute('aria-pressed',String(s[i]));b.querySelector('.k').textContent=s[i]?'✓':''}));
+    $('#mOk').onclick=answerMulti}
+  else if(q.tipo==='r24'){
+    body.querySelectorAll('.eqin').forEach(i=>i.addEventListener('input',()=>{const s=u.sel[u.step]=u.sel[u.step]||{};s[i.dataset.g]=Math.max(0,parseNum(i.value)||0)}));
+    $('#rOk').onclick=answerR24}
   if(u.answered)showAfter();
 }
-function registrar_(ok,q,tuya,por){
-  const c=current,kT=c.area+'/'+c.tema;
-  const t=state.temasSt[kT]=state.temasSt[kT]||{n:0,ok:0};t.n++;if(ok)t.ok++;
-  const s=state.qs[q.id]=state.qs[q.id]||{n:0,ok:0};s.n++;if(ok)s.ok++;
-  if(!ok){state.errores.unshift({t:Date.now(),sala:c.areaName,tema:(SALAS[c.area].temas.find(x=>x.id===c.tema)||{}).n||c.sub,etapa:etapaDe(q),etiqueta:q.etiqueta,enunciado:q.enunciado,tuya,correcta:corrTxt(q),por,ideal:q.tipo==='num'?q.pasos:q.ideal});state.errores=state.errores.slice(0,60)}
+
+/* Libreta de repaso tipo Leitner: 5 cajas; error → caja 1, acierto → sube una.
+   Repaso a 0, 1, 3, 7 y 21 días. */
+const LT_DIAS=[0,1,3,7,21];
+function leitner(key,ok){
+  const L=state.lt=state.lt||{};const e=L[key]||{caja:1,t:0};
+  e.caja=ok?Math.min(5,e.caja+1):1;e.t=Date.now();L[key]=e;
 }
-function award(ok,q,tuya,por){
-  const c=current,u=c.ui;u.answered=true;u.results[u.step]=ok;state.respondidas++;
-  registrar_(ok,q,tuya,por);
-  if(ok){state.aciertos++;const x=XP_NIVEL[q.nivel]*(u.pista[u.step]?0.5:1);gainXp(x);toast(`+${x} XP · correcto`,'xp')}
+const ltVence=e=>Date.now()-e.t>=LT_DIAS[e.caja-1]*864e5;
+const ltPesoQ=(area,tema,id)=>{const e=(state.lt||{})[`${area}/${tema}/${id}`];return e&&ltVence(e)?6-e.caja:0};
+const ltPesoTema=(area,tema)=>{const pre=`${area}/${tema}/`;let s=0;for(const[k,e]of Object.entries(state.lt||{}))if(k.startsWith(pre)&&ltVence(e))s+=6-e.caja;return 1+s};
+
+function registrar_(score,q,tuya,por){
+  const c=current,kT=c.area+'/'+c.tema,ok=score>=1;
+  const t=state.temasSt[kT]=state.temasSt[kT]||{n:0,ok:0};t.n++;t.ok+=score;
+  const s=state.qs[q.id]=state.qs[q.id]||{n:0,ok:0};s.n++;s.ok+=score;
+  if(!c.partida)leitner(`${kT}/${q.id}`,ok);
+  if(!ok){state.errores.unshift({t:Date.now(),sala:c.areaName,tema:(SALAS[c.area].temas.find(x=>x.id===c.tema)||{}).n||c.sub,etapa:etapaDe(q),etiqueta:q.etiqueta,enunciado:q.enunciado,tuya,correcta:corrTxt(q),por,score,ideal:q.tipo==='num'?q.pasos:q.ideal||'',lt:`${kT}/${q.id}`});state.errores=state.errores.slice(0,60)}
+}
+function award(score,q,tuya,por){
+  const c=current,u=c.ui;u.answered=true;u.scores=u.scores||[];
+  u.scores[u.step]=score;u.results[u.step]=score>=1;state.respondidas++;
+  registrar_(score,q,tuya,por);
+  const base=XP_NIVEL[q.nivel]*(u.pista[u.step]?0.5:1);
+  const seg=Math.max(0,(Date.now()-(u.t0&&u.t0[u.step]||Date.now()))/1000);
+  const bono=score>=1&&!u.pista[u.step]?Math.round(XP_NIVEL[q.nivel]*0.5*Math.max(0,1-seg/tPar(q))):0;
+  const x=Math.round(base*score)+bono;
+  state.aciertos+=score;
+  if(x>0){gainXp(x);toast(`+${x} XP${score<1?` · ${Math.round(score*100)} %`:' · correcto'}${bono?` · ⏱ +${bono} (${Math.round(seg)} s)`:''}`,'xp')}
   save();if(c.partida)Partida.sync();
 }
 function answerMC(i){
   const q=current.preguntas[current.ui.step];if(current.ui.answered)return;
-  const o=q.opciones[i];current.ui.picked=i;award(o.ok,q,o.t,o.por);renderCase();
+  const o=q.opciones[i];current.ui.picked=i;award(o.ok?1:0,q,o.t,o.por);renderCase();
   if(!o.ok)openFeedback({titulo:'Esa intervención no es la indicada',tuya:o.t,por:o.por,correcta:q.correcta,ideal:q.ideal});
 }
 function answerNum(){
@@ -258,90 +315,101 @@ function answerNum(){
   u.numVal=x;const ok=Math.abs(x-q.valor)<=q.tol+1e-9;
   const e=ok?null:(q.errores||[]).find(e=>Math.abs(x-e.valor)<=Math.max(e.tol||0,q.tol)+1e-9);
   const por=ok?'':e?e.por:(q.porGenerico||'Revisa el procedimiento.');
-  award(ok,q,`${fmt(x)}${q.unidad?' '+q.unidad:''}`,por);renderCase();
+  award(ok?1:0,q,`${fmt(x)}${q.unidad?' '+q.unidad:''}`,por);renderCase();
   if(!ok)openFeedback({titulo:'El cálculo no coincide',tuya:`${fmt(x)}${q.unidad?' '+q.unidad:''}`,por,detectado:!!e,correcta:corrTxt(q),ideal:q.pasos});
 }
 function answerPES(){
   const u=current.ui,q=current.preguntas[u.step];if(u.answered)return;
   const sel={p:$('#pes-p').value,e:$('#pes-e').value,s:$('#pes-s').value};
   if(!sel.p||!sel.e||!sel.s){toast('Elige las tres partes del diagnóstico');return}
-  u.pesSel=sel;const ok=['p','e','s'].every(k=>sel[k]===q.ok[k]);
+  u.pesSel=sel;const r=evalPES(q,sel);u.pesEval=r;
   const NOMB={p:'Problema',e:'Etiología',s:'Signos y síntomas'};
-  const malas=['p','e','s'].filter(k=>sel[k]!==q.ok[k]).map(k=>{const a=q.alt.find(x=>x[k]===sel[k]);return`<b>${NOMB[k]}:</b> ${a?a.por:'no corresponde a este caso.'}`});
+  const malas=['p','e','s'].filter(k=>r.msg[k]).map(k=>`<b>${NOMB[k]}:</b> ${r.msg[k]}`);
   const tuya=`${sel.p} relacionado con ${sel.e}, evidenciado por ${sel.s}`;
-  award(ok,q,tuya,malas.join(' '));renderCase();
-  if(!ok)openFeedback({titulo:'El diagnóstico PES no se sostiene',tuya,porHtml:malas.map(m=>`<p>${m}</p>`).join(''),correcta:corrTxt(q),ideal:q.ideal});
+  award(r.score,q,tuya,malas.join(' '));renderCase();
+  if(!r.ok)openFeedback({titulo:r.score>=0.8?`PES secundario bien armado · ${Math.round(r.score*100)} %`:r.score>0?`PES incompleto · ${Math.round(r.score*100)} %`:'El diagnóstico PES no se sostiene',
+    tuya,porHtml:`<p class="ref">Problema ${r.rankP==='best'?'prioritario (0.4)':r.rankP==='valid'?'válido pero secundario (0.2)':'que no corresponde (0)'} · etiología ${r.cohE?'coherente (0.3)':'no coherente (0)'} · signos ${r.cohS?'coherentes (0.3)':'no coherentes (0)'}</p>`+malas.map(m=>`<p>${m}</p>`).join(''),correcta:corrTxt(q),ideal:q.ideal});
+}
+function answerABCD(){
+  const u=current.ui,q=current.preguntas[u.step];if(u.answered)return;
+  const s=u.sel[u.step]||{};const falta=q.items.filter(x=>!s[x.id]).length;
+  if(falta){toast(`Te faltan ${falta} dato${falta>1?'s':''} por clasificar`);return}
+  const r=evalABCD(q,s);
+  const por=r.malos.map(x=>`<p><b>${x.text}</b>: lo marcaste ${s[x.id]} (${ABCD_N[s[x.id]].toLowerCase()}), es <b>${x.category}</b>. ${x.why}</p>`).join('');
+  award(r.score,q,`${q.items.length-r.malos.length}/${q.items.length} bien clasificados`,por.replace(/<[^>]+>/g,''));renderCase();
+  if(!r.ok)openFeedback({titulo:`Clasificación ABCD · ${Math.round(r.score*100)} %`,tuya:`${q.items.length-r.malos.length} de ${q.items.length} datos en la categoría correcta`,porHtml:por,correcta:'Cada dato se clasifica por su ORIGEN (cómo se obtuvo), no por el órgano o problema del que habla.',ideal:''});
+}
+function answerMulti(){
+  const u=current.ui,q=current.preguntas[u.step];if(u.answered)return;
+  const s=u.sel[u.step]||[];if(!s.some(Boolean)){toast('Marca al menos un indicador');return}
+  const r=evalMulti(q,s);
+  const por=[...r.malos.map(o=>`<p><b>✗ ${o.t}:</b> ${o.por}</p>`),r.faltan.length?`<p><b>Te faltó:</b> ${r.faltan.map(o=>o.t).join('; ')}.</p>`:''].join('');
+  award(r.score,q,q.opciones.filter((o,i)=>s[i]).map(o=>o.t).join('; '),por.replace(/<[^>]+>/g,''));renderCase();
+  if(!r.ok)openFeedback({titulo:`Monitoreo · ${Math.round(r.score*100)} %`,tuya:`${r.aci} indicadores útiles y ${r.inut} inútiles de ${q.nOk} posibles. Puntaje = (útiles − inútiles) ÷ ${q.nOk}.`,porHtml:por,correcta:corrTxt(q),ideal:'Un buen indicador cambia con tu intervención, se mide en el plazo correcto y es de tu competencia.'});
+}
+function answerR24(){
+  const u=current.ui,q=current.preguntas[u.step];if(u.answered)return;
+  const s=u.sel[u.step]||{};if(!Object.values(s).some(v=>v>0)){toast('Anota los equivalentes de al menos un grupo');return}
+  const r=evalR24(q,s);u.r24=r;
+  const por=r.det.filter(d=>!d.ok).map(d=>`<p><b>${SMAE_K[d.k].n}:</b> anotaste ${d.v||0}, la conversión correcta es ${d.real}.</p>`).join('');
+  award(r.score,q,r.det.map(d=>`${SMAE_K[d.k].n} ${d.v||0}`).join('; '),por.replace(/<[^>]+>/g,''));renderCase();
+  if(!r.ok)openFeedback({titulo:`Conversión del recordatorio · ${Math.round(r.score*100)} %`,tuya:`${r.det.filter(d=>d.ok).length} de ${r.det.length} grupos dentro de ±0.5`,porHtml:por+'<p class="ref">Errores frecuentes: olvidar el aceite de cocción, contar el pan dulce como cereal sin grasa, o no sumar el mismo grupo en distintos tiempos de comida.</p>',correcta:corrTxt(q),ideal:''});
+}
+/* Adecuación del recordatorio contra el requerimiento (después de la conversión por grupo) */
+function tablaAdecuacion(c){
+  const t=c.recordatorio.tot,pl=c.planObj;if(!pl)return'';
+  const fila=(n,a,b,u)=>{const p=pctAdec(a,b),k=p<90?'bad':p<=110?'ok':'bad';return`<tr><td>${n}</td><td class="v">${fmt(a)} ${u}</td><td class="v">${fmt(b)} ${u}</td><td class="v ${k}">${p} %</td></tr>`};
+  return`<div class="tblwrap"><table class="labs plan"><thead><tr><th></th><th>Ingesta</th><th>Requerimiento</th><th>Adecuación</th></tr></thead><tbody>${fila('Energía',t.kcal,pl.kcal,'kcal')}${fila('Proteína',t.p,pl.p,'g')}${fila('Lípidos',t.l,pl.l,'g')}${fila('Hidratos',t.hc,pl.hc,'g')}</tbody></table></div><p class="ref">Adecuación 90–110 %: adecuada; &lt;90 %: deficiente; &gt;110 %: excesiva.</p>`;
 }
 function showAfter(){
-  const c=current,u=c.ui,q=c.preguntas[u.step];
+  const c=current,u=c.ui,q=c.preguntas[u.step],sc=u.scores[u.step];
   if(q.tipo==='mc')document.querySelectorAll('.opt').forEach((b,i)=>{const o=q.opciones[i];if(o.ok)b.classList.add('right');else if(i===u.picked)b.classList.add('wrong')});
   else if(q.tipo==='num'){const i=$('#numIn');if(i)i.classList.add(u.results[u.step]?'right':'wrong')}
-  else['p','e','s'].forEach(k=>{const s=$('#pes-'+k);if(s)s.classList.add(u.pesSel[k]===q.ok[k]?'right':'wrong')});
+  else if(q.tipo==='pes')['p','e','s'].forEach(k=>{const s=$('#pes-'+k);if(!s)return;const r=u.pesEval||{};const bien=k==='p'?r.rankP==='best':k==='e'?r.cohE:r.cohS;s.classList.add(bien?'right':k==='p'&&r.rankP==='valid'?'mid':'wrong')});
+  else if(q.tipo==='abcd'){const s=u.sel[u.step]||{};document.querySelectorAll('.abb').forEach(b=>{const it=q.items.find(x=>x.id===b.dataset.ab);if(b.dataset.k===it.category)b.classList.add('right');else if(s[it.id]===b.dataset.k)b.classList.add('wrong')})}
+  else if(q.tipo==='multi'){const s=u.sel[u.step]||[];document.querySelectorAll('[data-m]').forEach(b=>{const i=+b.dataset.m,o=q.opciones[i];if(o.ok)b.classList.add(s[i]?'right':'miss');else if(s[i])b.classList.add('wrong')})}
+  else if(q.tipo==='r24'){const r=u.r24||evalR24(q,u.sel[u.step]||{});r.det.forEach(d=>{const tr=document.querySelector(`tr[data-r="${d.k}"] input`);if(tr)tr.classList.add(d.ok?'right':'wrong')})}
   const lastQ=u.step===c.preguntas.length-1;
-  $('#qAfter').innerHTML=`<div class="okbox"><b>${u.results[u.step]?'Correcto.':`Respuesta: ${corrTxt(q)}.`}</b> ${q.tipo==='num'?q.pasos:q.ideal}</div>
+  const expl=q.tipo==='num'?q.pasos:q.tipo==='abcd'?'Recuerda: se clasifica por el origen del dato. '+q.items.filter(x=>x.trampa).map(x=>`<br><b>${x.text}</b> → ${x.category}: ${x.why}`).join(''):q.tipo==='multi'?q.opciones.filter(o=>!o.ok).map(o=>`<br><b>✗ ${o.t}:</b> ${o.por}`).join(''):q.tipo==='r24'?tablaAdecuacion(c):q.ideal;
+  $('#qAfter').innerHTML=`<div class="okbox"><b>${sc>=1?'Correcto.':sc>0?`Puntaje ${Math.round(sc*100)} %.`:`Respuesta: ${q.tipo==='abcd'||q.tipo==='r24'?'revisa los datos marcados':corrTxt(q)}.`}</b> ${expl}</div>
     <div style="margin-top:10px"><button class="btn primary" id="qNext">${lastQ?'Cerrar evaluación':'Siguiente pregunta →'}</button></div>`;
-  $('#qNext').onclick=()=>{if(lastQ)finishCase();else{u.step++;u.answered=false;u.picked=null;u.numVal=null;u.pesSel=null}renderCase();$('#cBody').scrollTop=0};
+  $('#qNext').onclick=()=>{if(lastQ)finishCase();else{u.step++;u.answered=false;u.picked=null;u.numVal=null;u.pesSel=null;u.pesEval=null;u.r24=null}renderCase();$('#cBody').scrollTop=0;if(c.partida)Partida.sync()};
 }
 function finishCase(){
   const c=current,u=c.ui;c.done=true;
-  const ok=u.results.filter(Boolean).length,bonus=20+(ok===c.preguntas.length?20:0);
+  const tot=(u.scores||[]).reduce((a,b)=>a+(b||0),0),perf=u.results.filter(Boolean).length===c.preguntas.length;
+  const bonus=20+(perf?20:0);
   gainXp(bonus);toast(`Evaluación cerrada · +${bonus} XP`,'xp');state.casos++;if(c.isDemo)state.demo[c.area]=true;save();hud();
   if(c.partida)Partida.finCaso();
 }
 function gainXp(n){const b=levelOf(state.xp);state.xp+=n;if(current)current.ui.xp+=n;const a=levelOf(state.xp);if(a>b)setTimeout(()=>toast(`¡Nivel ${a}!`,'xp'),400);hud();save();if(current&&current.partida&&current.done)Partida.sync()}
 function openFeedback(o){
+  if(current&&current.partida)Partida.leyendo(true);
   $('#fbTitle').textContent=o.titulo;
   $('#fbBody').innerHTML=`<div class="fbsec"><h3 class="sec">Tu respuesta</h3><div class="chosen">${o.tuya}</div></div>
     <div class="fbsec"><h3 class="sec">${o.detectado===false?'Qué revisar':'Por qué no funciona en este paciente'}</h3>${o.porHtml||`<p>${o.por}</p>`}</div>
-    <div class="fbsec"><h3 class="sec">Respuesta correcta</h3><div class="ideal">${o.correcta}</div><p>${o.ideal}</p></div>`;
+    <div class="fbsec"><h3 class="sec">Respuesta correcta</h3><div class="ideal">${o.correcta}</div>${o.ideal?`<p>${o.ideal}</p>`:''}</div>`;
   $('#fb').hidden=false;syncPause();$('#fbOk').focus();
 }
-$('#fbOk').addEventListener('click',()=>{$('#fb').hidden=true;syncPause()});
+$('#fbOk').addEventListener('click',()=>{$('#fb').hidden=true;syncPause();if(current&&current.partida)Partida.leyendo(false)});
 
-/* ---------- 8. Resumen y plan de alimentación con SMAE ---------- */
+/* ---------- 8. Resumen del caso (el plan SMAE vive en plan.js) ---------- */
 function renderResumen(body,dots){
-  const c=current,u=c.ui,n=c.preguntas.length,ok=u.results.filter(Boolean).length,pl=c.planObj;
-  body.innerHTML=`<div class="summary">${tiraPAN(c)}${dots}<div><div class="big">${ok}/${n}</div><div class="psub">respuestas correctas · +${u.xp} XP</div></div>
+  const c=current,u=c.ui,n=c.preguntas.length,pl=c.planObj,sc=u.scores||[];
+  const tot=sc.reduce((a,b)=>a+(b||0),0);
+  body.innerHTML=`<div class="summary">${tiraPAN(c)}${dots}<div><div class="big">${r1(tot,1)}/${n}</div><div class="psub">puntaje del caso · ${u.results.filter(Boolean).length} perfectas · +${u.xp} XP</div></div>
     <section><h3 class="sec">Diagnóstico de trabajo</h3><p class="note" style="margin:0">${c.dxFinal}</p></section>
-    <section><h3 class="sec">Respuestas del caso</h3><ol class="resp">${c.preguntas.map((q,i)=>`<li><b>${etapaDe(q)} · ${q.etiqueta}:</b> ${corrTxt(q)} <span class="mark ${u.results[i]?'ok':'bad'}">${u.results[i]?'✓':'✗'}</span></li>`).join('')}</ol></section>
-    ${pl?`<section id="planSec"><h3 class="sec">I · Plan de alimentación</h3>${u.plan?'':`<p style="margin:0 0 8px">Traduce la prescripción a equivalentes SMAE. Debes quedar entre 95 y 105 % en energía, proteína, lípidos e hidratos.</p><button class="btn primary" id="planGo">Calcular plan con SMAE (+60 XP)</button>`}</section>`:''}
+    <section><h3 class="sec">Respuestas del caso</h3><ol class="resp">${c.preguntas.map((q,i)=>`<li><b>${etapaDe(q)} · ${q.etiqueta}:</b> ${q.tipo==='abcd'?'clasificación de '+q.items.length+' datos':corrTxt(q)} <span class="mark ${scoreCls(sc[i])}">${sc[i]>=1?'✓':sc[i]>0?Math.round(sc[i]*100)+' %':'✗'}</span></li>`).join('')}</ol></section>
+    ${pl?`<section id="planSec"><h3 class="sec">I · Plan de alimentación</h3>${u.plan?'':`<p style="margin:0 0 8px">Calcula el requerimiento, distribúyelo en macronutrientes y tradúcelo a equivalentes SMAE por tiempo de comida. Puntaje: 70 % precisión del plan + 30 % pertinencia del requerimiento.</p><button class="btn primary" id="planGo">Calcular plan con SMAE (hasta 60 XP + bono)</button>`}</section>`:''}
     <div class="rowbtn"><button class="btn primary" id="nextCase">${c.partida?Partida.textoSiguiente():'Siguiente paciente en esta sala'}</button><button class="btn" id="toMap">Volver al mapa</button></div></div>`;
   $('#nextCase').onclick=()=>{if(c.partida){Partida.siguiente();return}current=newCase(c.area);if(!current){toast('Activa al menos un tema de esta sala.');closeCase();return}cTab='exp';renderCase();hud()};$('#toMap').onclick=closeCase;
-  if(pl){const go=$('#planGo');if(go)go.onclick=()=>{u.plan={eq:Object.fromEntries(SMAE.map(s=>[s.k,0])),ok:false,intentos:0};renderPlan()};if(u.plan)renderPlan()}
-}
-const TIPS={
-  kcal:{bajo:'Faltan kilocalorías: aumenta cereales o grasas, que son los grupos más densos en energía.',alto:'Sobran kilocalorías: reduce primero azúcares y grasas, luego cereales con grasa.'},
-  p:{bajo:'Falta proteína: suma AOA muy bajos o bajos en grasa, leguminosas o leche descremada.',alto:'Sobra proteína: reduce AOA o leguminosas. Un exceso aumenta la carga de urea y de ácido que el riñón debe excretar.'},
-  l:{bajo:'Faltan lípidos: agrega aceites o grasas con proteína (oleaginosas).',alto:'Sobran lípidos: cambia AOA moderados por muy bajos en grasa y reduce aceites; revisa también leche entera y cereales con grasa.'},
-  hc:{bajo:'Faltan hidratos: agrega cereales sin grasa, frutas o leguminosas.',alto:'Sobran hidratos: reduce cereales, frutas o azúcares.'}
-};
-function totalesPlan(eq){const t={kcal:0,hc:0,p:0,l:0};SMAE.forEach(s=>{const n=+eq[s.k]||0;t.kcal+=n*s.kcal;t.hc+=n*s.hc;t.p+=n*s.p;t.l+=n*s.l});return t}
-function renderPlan(){
-  const c=current,u=c.ui,pl=c.planObj,sec=$('#planSec');if(!sec)return;
-  const t=totalesPlan(u.plan.eq);
-  const pc=k=>Math.round(t[k]/pl[k]*100),cls=k=>{const v=pc(k);return v>=95&&v<=105?'ok':'bad'};
-  sec.innerHTML=`<h3 class="sec">I · Plan de alimentación con SMAE</h3>
-    <div class="out"><div><span>Energía</span><b>${fmt(pl.kcal)} kcal</b></div><div><span>Proteína</span><b>${pl.p} g</b></div><div><span>Lípidos</span><b>${pl.l} g</b></div><div><span>Hidratos</span><b>${pl.hc} g</b></div></div>
-    <p class="ref">Metas calculadas con la prescripción del caso (${Math.round(pl.p*4/pl.kcal*100)} % proteína · ${Math.round(pl.l*9/pl.kcal*100)} % lípidos · ${Math.round(pl.hc*4/pl.kcal*100)} % hidratos).</p>
-    <div class="tblwrap"><table class="labs plan"><thead><tr><th>Grupo</th><th>Equiv.</th><th>kcal</th><th>HC</th><th>P</th><th>L</th></tr></thead><tbody>
-    ${SMAE.map(s=>{const n=+u.plan.eq[s.k]||0;return`<tr><td>${s.n}</td><td><input class="eqin" data-k="${s.k}" type="number" inputmode="decimal" min="0" step="0.5" value="${n||''}" ${u.plan.ok?'disabled':''} aria-label="Equivalentes de ${s.n}"></td><td class="v">${Math.round(n*s.kcal)}</td><td class="v">${r1(n*s.hc,1)}</td><td class="v">${r1(n*s.p,1)}</td><td class="v">${r1(n*s.l,1)}</td></tr>`}).join('')}
-    </tbody><tfoot><tr><th>Total</th><th></th><th class="v">${Math.round(t.kcal)}</th><th class="v">${Math.round(t.hc)}</th><th class="v">${Math.round(t.p)}</th><th class="v">${Math.round(t.l)}</th></tr>
-    <tr><th>% adecuación</th><th></th><th class="v ${cls('kcal')}">${pc('kcal')} %</th><th class="v ${cls('hc')}">${pc('hc')} %</th><th class="v ${cls('p')}">${pc('p')} %</th><th class="v ${cls('l')}">${pc('l')} %</th></tr></tfoot></table></div>
-    <div id="planMsg">${u.plan.msg||''}</div>
-    ${u.plan.ok?'':'<div class="rowbtn"><button class="btn primary" id="planVal">Validar plan</button></div>'}`;
-  sec.querySelectorAll('.eqin').forEach(i=>i.addEventListener('change',()=>{u.plan.eq[i.dataset.k]=Math.max(0,parseNum(i.value)||0);renderPlan();const n=sec.querySelector(`.eqin[data-k="${i.dataset.k}"]`);if(n)n.focus()}));
-  const v=$('#planVal');if(v)v.onclick=()=>{
-    u.plan.intentos++;const fuera=['kcal','p','l','hc'].filter(k=>cls(k)==='bad');
-    if(!fuera.length){u.plan.ok=true;state.planes=(state.planes||0)+1;gainXp(60);toast('+60 XP · plan de alimentación correcto','xp');
-      u.plan.msg=`<div class="okbox"><b>Plan correcto${u.plan.intentos>1?` en ${u.plan.intentos} intentos`:''}.</b> Todos los macronutrientes quedaron entre 95 y 105 %. El siguiente paso en consulta es distribuir estos equivalentes en los tiempos de comida.</div>`}
-    else u.plan.msg=`<div class="hint">${fuera.map(k=>{const n={kcal:'Energía',p:'Proteína',l:'Lípidos',hc:'Hidratos'}[k],v=pc(k);return`<p style="margin:0 0 4px"><b>${n} ${v} %:</b> ${TIPS[k][v<95?'bajo':'alto']}</p>`}).join('')}</div>`;
-    save();renderPlan()};
+  if(pl){const go=$('#planGo');if(go)go.onclick=()=>{Plan.iniciar(c);Plan.render(c)};if(u.plan)Plan.render(c)}
 }
 
 /* ---------- 9. Ajustes ---------- */
-const DIF_DESC={basico:'Antropometría, gasto energético, clasificaciones, interpretación de laboratorios, evaluación dietética y PES. 3 preguntas por caso.',
-  intermedio:'Agrega prescripción (proteína, líquidos, texturas), SMAE, interpretación de FIB-4 y Child-Pugh, diabetes gestacional, sarcopenia y disfagia. 4 preguntas.',
-  avanzado:'Casos severos y UCI: hemodiálisis, cirrosis descompensada, realimentación, REDs, hipertrigliceridemia grave. 4 preguntas.'};
+const DIF_DESC={basico:'Clasificación ABCD, antropometría, gasto energético, interpretación de laboratorios, evaluación dietética, PES y monitoreo. ABCD + 3 preguntas + monitoreo por caso.',
+  intermedio:'Agrega prescripción (proteína, líquidos, texturas), conversión del recordatorio por grupo SMAE, interpretación de FIB-4 y Child-Pugh, diabetes gestacional, sarcopenia, disfagia y enfermedad de Crohn. ABCD + 4 preguntas + monitoreo.',
+  avanzado:'Casos severos y UCI: hemodiálisis, cirrosis descompensada, realimentación, REDs, hipertrigliceridemia grave. ABCD + 4 preguntas + monitoreo.'};
 function renderCfg(){
   const d=state.cfg.dif;
   $('#cfgBody').innerHTML=`${!state.cfg.visto?'<p class="note" style="margin:0">Elige tu nivel y marca sólo los temas que ya viste en la carrera. Puedes cambiarlos cuando quieras.</p>':''}
@@ -374,9 +442,10 @@ async function renderProg(){
       <section><h3 class="sec">Por etapa del Proceso de Atención Nutricia</h3>${porEtapa()}</section>`
       :'<p class="note" style="margin:0">Aún no hay respuestas registradas. Atiende pacientes y aquí verás tu precisión por sala, tema y etapa.</p>';
   }else if(pTab==='lib'){
-    b.innerHTML=state.errores.length?state.errores.map(e=>`<details class="err"><summary><span class="pill">${e.etapa}</span> <b>${e.etiqueta}</b> <span class="psub">· ${e.sala} · ${e.tema} · ${fecha(e.t)}</span></summary>
+    const cajaTxt=e=>{const L=e.lt&&(state.lt||{})[e.lt];if(!L)return'';const dias=Math.max(0,Math.ceil((L.t+LT_DIAS[L.caja-1]*864e5-Date.now())/864e5));return` · <span class="pill">Caja ${L.caja}/5 · ${dias?`repaso en ${dias} d`:'repaso hoy'}</span>`};
+    b.innerHTML=(state.errores.length?`<p class="ref" style="margin-top:0">Repaso tipo Leitner: cada error manda la pregunta a la caja 1; cada acierto la sube una caja. Se repasan a los 0, 1, 3, 7 y 21 días, y los temas con cajas bajas aparecen con más frecuencia.</p>`:'')+(state.errores.length?state.errores.map(e=>`<details class="err"><summary><span class="pill">${e.etapa}</span> <b>${e.etiqueta}</b> <span class="psub">· ${e.sala} · ${e.tema} · ${fecha(e.t)}${e.score>0?` · ${Math.round(e.score*100)} %`:''}</span>${cajaTxt(e)}</summary>
       <p class="qtxt">${e.enunciado}</p><div class="chosen">${e.tuya}</div><p>${e.por}</p><div class="ideal">${e.correcta}</div><p class="ref">${e.ideal}</p></details>`).join('')
-      :'<p class="note" style="margin:0">Tu libreta está vacía. Cada error se guarda aquí con su explicación para que lo repases.</p>';
+      :'<p class="note" style="margin:0">Tu libreta está vacía. Cada error se guarda aquí con su explicación para que lo repases.</p>');
   }else{
     if(!DB||!UID){b.innerHTML='<p class="note" style="margin:0">El ranking funciona cuando abres el juego desde claude.ai con tu sesión iniciada. Comparte la página con tus compañeros como <b>Colaborador</b> para que también puedan aparecer.</p>';return}
     b.innerHTML=`<label class="tema"><input type="checkbox" id="rkOn" ${state.cfg.ranking?'checked':''}><span>Aparecer en el ranking del grupo (se comparten tu XP, casos y precisión)</span></label><div id="rkList"><p class="ref">Cargando…</p></div>`;
@@ -481,7 +550,7 @@ $('#tFill').addEventListener('click',()=>{if(!current||enExamen())return;const p
   renderTablet();toast('Datos básicos del paciente cargados')});
 function openTablet(){$('#tablet').hidden=false;renderTablet();syncPause()}
 $('#btnTab').addEventListener('click',openTablet);$('#tClose').addEventListener('click',()=>{$('#tablet').hidden=true;syncPause()});
-function closeTop(){if(!$('#fb').hidden)$('#fb').hidden=true;else if(!$('#tablet').hidden)$('#tablet').hidden=true;else if(!$('#prog').hidden)$('#prog').hidden=true;else if(!$('#party').hidden){Partida.cerrar();return}else if(!$('#cfg').hidden){closeCfg();return}else if(!$('#caseSheet').hidden){closeCase();return}syncPause()}
+function closeTop(){if(!$('#fb').hidden){$('#fb').hidden=true;if(current&&current.partida)Partida.leyendo(false)}else if(!$('#tablet').hidden)$('#tablet').hidden=true;else if(!$('#prog').hidden)$('#prog').hidden=true;else if(!$('#party').hidden){Partida.cerrar();return}else if(!$('#cfg').hidden){closeCfg();return}else if(!$('#caseSheet').hidden){closeCase();return}syncPause()}
 
 /* ---------- 12. Arranque ---------- */
 load();addEventListener('resize',resize);resize();hud();onZone(zoneAt(14,7));

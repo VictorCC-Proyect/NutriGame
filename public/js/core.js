@@ -211,7 +211,7 @@ const CONSIST={
 
 /* ---------- 9. Proceso de Atención Nutricia ----------
    Cada pregunta pertenece a una etapa. Las que no declaran etapa toman la del mapa. */
-const ETAPAS=[['A','Antropométrica'],['B','Bioquímica'],['C','Clínica'],['D','Dietética'],['Dx','Diagnóstico (PES)'],['I','Intervención'],['M','Monitoreo']];
+const ETAPAS=[['Ev','Evaluación (ABCD)'],['A','Antropométrica'],['B','Bioquímica'],['C','Clínica'],['D','Dietética'],['Dx','Diagnóstico (PES)'],['I','Intervención'],['M','Monitoreo']];
 const ETAPA_DE={
   A:'imc imcCls imcPre talla_ar pctPerd blackburn pesoAj pesoSeco clsZ tallaE desnCls mna mnaCls sarc',
   B:'gluc a1cMeta lip tfg gStage anemia anemInf ctgo fib4 fib4cls homa child densU t3 tgEmb',
@@ -221,13 +221,33 @@ const ETAPA_DE={
 };
 const etapaDe=q=>q.etapa||Object.keys(ETAPA_DE).find(k=>ETAPA_DE[k].split(' ').includes(q.id))||'I';
 
-/** Pregunta PES: el jugador arma Problema, Etiología y Signos/síntomas.
- *  ok = {p,e,s} correctos; alt = [{p,e,s,por}] enunciados plausibles que NO cuadran con los datos. */
-function PES(g,{nivel='basico',ok,alt,ideal}){
+/** Pregunta PES con coherencia y puntaje parcial.
+ *  ok     = {p,e,s}  PES prioritario (P "best").
+ *  valida = {p,e,s,porque}  opcional: PES real pero secundario (P "valid"); porque = por qué no es el prioritario.
+ *  alt    = [{p,e,s,por}]  enunciados que NO cuadran con los datos (P inválida; E y S no sustentan nada).
+ *  Puntaje (evalPES): P prioritaria 0.4 · válida 0.2 · inválida 0; E coherente con la P ELEGIDA 0.3; S coherente 0.3.
+ *  Un PES secundario bien armado (0.8) vale más que la P correcta mal sustentada (0.4). */
+function PES(g,{nivel='basico',ok,valida=null,alt,ideal}){
+  const todos=[ok,...(valida?[valida]:[]),...alt];
   return{id:'pes',tipo:'pes',etapa:'Dx',nivel,orden:5,etiqueta:'Diagnóstico nutricio (PES)',
-    enunciado:'Arma el diagnóstico nutricio: elige el problema, su etiología ("relacionado con") y los signos o síntomas ("evidenciado por") que lo sustentan con los datos del caso.',
-    partes:{p:g.shuffle([ok.p,...alt.map(a=>a.p)]),e:g.shuffle([ok.e,...alt.map(a=>a.e)]),s:g.shuffle([ok.s,...alt.map(a=>a.s)])},
-    ok,alt,ideal,pista:'Primero identifica el problema que más datos objetivos tiene en el expediente; la etiología es su causa y los signos son los datos medidos.'};
+    enunciado:'Arma el diagnóstico nutricio: elige el problema, su etiología ("relacionado con") y los signos o síntomas ("evidenciado por") que lo sustentan con los datos del caso. Puntúa el problema prioritario y que P, E y S describan la misma cadena causal.',
+    partes:{p:g.shuffle(todos.map(a=>a.p)),e:g.shuffle(todos.map(a=>a.e)),s:g.shuffle(todos.map(a=>a.s))},
+    ok,valida,alt,ideal,pista:'Primero identifica el problema que más datos objetivos tiene en el expediente; la etiología es su causa y los signos son los datos medidos.'};
+}
+const MSG_CADENA='es real en este paciente, pero sustenta otro problema; P, E y S deben describir la misma cadena causal.';
+function evalPES(q,sel){
+  const rankP=sel.p===q.ok.p?'best':q.valida&&sel.p===q.valida.p?'valid':false;
+  const pDe=(k,v)=>v===q.ok[k]?q.ok.p:q.valida&&v===q.valida[k]?q.valida.p:null;   // ¿a qué P sustenta?
+  const cohE=!!rankP&&pDe('e',sel.e)===sel.p, cohS=!!rankP&&pDe('s',sel.s)===sel.p;
+  const score=r1((rankP==='best'?0.4:rankP==='valid'?0.2:0)+(cohE?0.3:0)+(cohS?0.3:0),2);
+  const altDe=(k,v)=>q.alt.find(a=>a[k]===v);
+  const msg={};
+  if(rankP==='valid')msg.p=`Es un problema real, pero secundario. ${q.valida.porque}`;
+  else if(!rankP){const a=altDe('p',sel.p);msg.p=a?a.por:'No corresponde a este caso.'}
+  ['e','s'].forEach(k=>{const v=sel[k],coh=k==='e'?cohE:cohS;if(coh)return;
+    if(pDe(k,v))msg[k]=`“${v}” ${MSG_CADENA}`;
+    else{const a=altDe(k,v);msg[k]=a?a.por:'No se sustenta con los datos de este paciente.'}});
+  return{score,ok:score>=1,rankP,cohE,cohS,msg};
 }
 
 /* ---------- 10. SMAE: grupos y alimentos (valores redondeados, 4.ª ed.) ---------- */
@@ -239,6 +259,7 @@ const SMAE=[
   {k:'fru',n:'Frutas',hc:15,p:0,l:0,kcal:60},
   {k:'lecd',n:'Leche descremada',hc:12,p:9,l:2,kcal:95},
   {k:'lece',n:'Leche entera',hc:12,p:9,l:8,kcal:150},
+  {k:'lecaz',n:'Leche con azúcar',hc:30,p:8,l:5,kcal:200},
   {k:'aoamb',n:'AOA muy bajo en grasa',hc:0,p:7,l:1,kcal:40},
   {k:'aoab',n:'AOA bajo en grasa',hc:0,p:7,l:3,kcal:55},
   {k:'aoam',n:'AOA moderado en grasa',hc:0,p:7,l:5,kcal:75},
@@ -256,7 +277,7 @@ const ALIM=[
   ['Manzana',1,'pza','fru',1,'ds'],['Plátano',0.5,'pza','fru',1,'ds'],['Papaya picada',1,'taza','fru',1,'ds'],['Jugo de naranja',0.5,'taza','fru',1,'d'],
   ['Leche descremada',1,'taza','lecd',1,'dn'],['Yogur natural descremado',0.75,'taza','lecd',1,'ds'],['Leche entera',1,'taza','lece',1,'dn'],
   ['Pechuga de pollo asada',30,'g','aoamb',1,'c'],['Atún en agua',30,'g','aoamb',1,'cn'],['Bistec de res magro',30,'g','aoab',1,'c'],['Jamón de pavo',2,'rebanadas','aoab',1,'dn'],
-  ['Huevo',1,'pza','aoam',1,'dn'],['Queso panela',40,'g','aoam',1,'dn'],
+  ['Huevo',1,'pza','aoam',1,'dn'],['Queso panela',40,'g','aoab',1,'dn'],
   ['Aceite vegetal',1,'cdita','gra',1,'dcn'],['Aguacate',0.33,'pza','gra',1,'c'],['Crema',1,'cda','gra',1,'c'],['Cacahuates',14,'pzas','grap',1,'s'],
   ['Azúcar',2,'cditas','azu',1,'dn'],['Refresco de cola',600,'mL','azu',6,'c']
 ];
