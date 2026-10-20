@@ -191,6 +191,7 @@ function buildMasld(g){
       {t:OPa[2],por:'La grasa saturada y la carne procesada aumentan ceramidas y diacilgliceroles hepáticos, que bloquean la señal de insulina.'},
       {t:OPa[3],por:'La vitamina E sólo se considera en esteatohepatitis demostrada por biopsia en personas sin diabetes y no sustituye la dieta.'}]}));
   pool.push(PES(g,{ok:{p:'Ingesta excesiva de azúcares añadidos',e:'≈1.5 L/d de bebidas azucaradas y jugo',s:`ALT de ${alt} U/L, triglicéridos elevados y esteatosis grado II`},
+    valida:{p:'Obesidad',e:'ingesta energética habitual mayor que el gasto',s:`IMC de ${r1(Clin.imc(peso,talla),1)} kg/m²`,porque:'La obesidad es real y debe atenderse, pero el problema que explica directamente el daño hepático es la fructosa de las bebidas: entra a la lipogénesis de novo sin el freno de la fosfofructocinasa. Es la causa más específica y modificable, y su corrección baja la grasa hepática aun antes de perder mucho peso.'},
     alt:pesAlt(g,['protBaja','perdida','deglucion','alcohol']),ideal:'La fructosa de las bebidas entra a la lipogénesis hepática sin el control de la fosfofructocinasa; la esteatosis, la ALT y los triglicéridos son los signos medibles de ese exceso.'}));
   const dx=`EHMet · FIB-4 ${fib4} (${fCat.toLowerCase()}) · HOMA-IR ${homa}`;
   return{sub:'Hígado graso',plan:{kcal:r50(Clin.mifflin(sexo,peso,Math.round(talla*100),edad)*1.4-500)},
@@ -278,7 +279,9 @@ function buildCirrosis(g,{severe,fix}){
       [OPl[3]]:'Forzar líquidos empeora la ascitis y diluye el sodio; la retención de agua es parte de la fisiopatología.'
     }[x]}))}));
 
+  const ingC=r50(ps*g.rnd(18,23));
   pool.push(PES(g,{ok:{p:'Desnutrición',e:'saciedad temprana y ayuno nocturno prolongado',s:`fuerza de prensión de ${hg} kg y último alimento a las 16:00 h`},
+    valida:{p:'Ingesta oral inadecuada',e:'omisión de la cena por saciedad temprana',s:`ingesta estimada de ${fmt(ingC)} kcal/d (≈${Math.round(ingC/ps)} kcal/kg de peso seco)`,porque:'La ingesta baja es real, pero ya forma parte de un cuadro de desnutrición con pérdida de fuerza muscular: diagnosticar sólo la ingesta subestima la severidad y deja fuera la sarcopenia, que en cirrosis predice mortalidad, encefalopatía e infecciones.'},
     alt:[{p:'Ingesta excesiva de proteína',e:'consumo frecuente de carnes rojas',s:`amonio sérico de ${amon} µmol/L`,por:'El amonio alto en cirrosis se debe a la menor depuración hepática y a los cortocircuitos portosistémicos, no a exceso de proteína: el recordatorio muestra una ingesta baja. Diagnosticar "exceso" llevaría a restringir proteína y empeoraría la sarcopenia.'},ALT_PES.liquidos,ALT_PES.deglucion],
     ideal:'La desnutrición se sustenta con la fuerza de prensión baja y la ingesta reducida; la saciedad por ascitis y el ayuno largo la explican, y ambas son modificables con fraccionamiento y colación nocturna.'}));
   const dx=`Cirrosis ${etiol} Child-Pugh ${cp.cls} (${cp.pts}) · peso seco ${ps} kg · prensión ${hg} kg`;
@@ -288,7 +291,7 @@ function buildCirrosis(g,{severe,fix}){
     antecedentes:[['Patológicos',`Cirrosis ${etiol}, diagnóstico hace ${g.int(2,7)} años; hepatología la clasifica Child-Pugh ${cp.cls} (${cp.pts} puntos)`],['Medicamentos','Espironolactona, furosemida, propranolol, lactulosa'],['Endoscopia',cap(varices)]],
     signos:[['Presión arterial',`${g.int(96,112)}/${g.int(58,70)} mmHg`],['Ascitis',asc],['Edema bilateral',edema==='ausente'?'Ausente':'Presente'],['Encefalopatía',sev?'Grado II (West Haven)':'Ausente']],
     antropo:[['Peso actual',`${peso} kg`],['Talla',`${talla} m`],['IMC actual',`${imc} kg/m²`],['Fuerza de prensión',`${hg} kg`],['Circunferencia de brazo',`${r1(g.rnd(sexo==='M'?23:21,sexo==='M'?27:25),1)} cm`]],
-    dieta:{texto:fx.dieta||'Desayuno: café con 1 pieza de pan. Comida: caldo de pollo con arroz, 2 tortillas. Cena: omite por saciedad. Último alimento a las 16:00 h.',est:`Ingesta estimada ≈ ${fmt(r50(ps*g.rnd(18,23)))} kcal/d.`},
+    dieta:{texto:fx.dieta||'Desayuno: café con 1 pieza de pan. Comida: caldo de pollo con arroz, 2 tortillas. Cena: omite por saciedad. Último alimento a las 16:00 h.',est:`Ingesta estimada ≈ ${fmt(ingC)} kcal/d.`},
     labs:[{grupo:'Función hepática',items:[lab('Bilirrubina total',bili,'mg/dL',0.2,1.2),lab('Albúmina',alb,'g/dL',3.5,5),lab('INR',inr,'',0.8,1.2,2),lab('AST',ast,'U/L',10,40,0),lab('ALT',alt,'U/L',7,40,0),lab('Amonio',amon,'µmol/L',15,45,0)]},
       {grupo:'Química y electrolitos',items:[lab('Glucosa',g.int(92,148),'mg/dL',70,99,0),lab('Creatinina',r1(g.rnd(0.7,sev?1.6:1.2),1),'mg/dL',0.6,1.3),lab('Sodio',Na,'mmol/L',135,145,0),lab('Potasio',r1(g.rnd(3.4,4.6),1),'mmol/L',3.5,5),lab('Zinc',g.int(46,66),'µg/dL',70,120,0)]},
       {grupo:'Biometría y lípidos',items:[lab('Hemoglobina',r1(g.rnd(9.6,12.2),1),'g/dL',...hbRef(sexo)),lab('Plaquetas',plt,'×10³/µL',150,450,0),lab('Colesterol total',g.int(102,140),'mg/dL',null,200,0),lab('Triglicéridos',g.int(70,120),'mg/dL',null,150,0)]},
@@ -296,9 +299,140 @@ function buildCirrosis(g,{severe,fix}){
     prefill:{sexo,edad,peso,talla:Math.round(talla*100),asc,edema:edema==='ausente'?'ausente':'leve',ast,alt,plt,bili,alb,inr},pool,dxFinal:dx};
 }
 
+/* ---------------- Enfermedad de Crohn ileal estenosante (B2) ----------------
+   Mujer joven con Crohn ileocecal estenosante, resección ileal <100 cm,
+   desnutrición relacionada con enfermedad crónica (GLIM), anemia mixta e
+   hipokalemia/hipomagnesemia: alto riesgo de realimentación. */
+function buildCrohn(g){
+  const sexo='F',edad=g.int(23,34),talla=r1(g.rnd(1.58,1.65),2);
+  const pesoHab=r1(g.rnd(57,61),1),peso=r1(pesoHab*g.rnd(0.86,0.89),1);
+  const perd=r1(Clin.pctPerdida(pesoHab,peso),1),imc=r1(Clin.imc(peso,talla),1);
+  const pant=r1(g.rnd(29,30.5),1),cmb=r1(g.rnd(22,23.5),1),resec=g.int(35,50),meses=4;
+  const K=r1(g.rnd(3.2,3.4),1),Mg=r1(g.rnd(1.5,1.6),1),Pp=r1(g.rnd(2.6,2.9),1);
+  const pcr=g.int(15,26),calp=g.int(540,780),alb=r1(g.rnd(3.0,3.3),1);
+  const hb=r1(g.rnd(10.1,10.8),1),vcm=g.int(89,95),ade=r1(g.rnd(16.8,18.9),1),ferr=g.int(15,24),sat=g.int(9,13),b12=g.int(150,180);
+  const ct=g.int(118,136),tg=g.int(78,98),hdl=g.int(40,48),ldl=Math.round(ct-hdl-tg/5);
+  const reqK=r50(35*peso),reqP=Math.round(1.5*peso),ini=[Math.round(15*peso),Math.round(20*peso)];
+  /* Recordatorio de 24 h (clave SMAE ≈ 985 kcal, 59 g P, 23 g L, 133 g HC) */
+  const items=[['Desayuno','Avena cocida en agua','1 taza','cer',1],['Desayuno','Manzana con cáscara','1 pza','fru',1],
+    ['Comida','Ensalada cruda (lechuga, pepino, zanahoria)','2 tazas','ver',2],['Comida','Aceite de oliva','1 cdita','gra',1],['Comida','Pechuga de pollo asada','60 g','aoamb',2],['Comida','Frijoles enteros','½ taza','leg',1],['Comida','Tortilla de maíz','1 pza','cer',1],
+    ['Colación','Yogur bebible de fresa','240 mL','lecaz',1],['Colación','Almendras','10 pzas','grap',1],
+    ['Cena','Pan integral','1 rebanada','cer',1],['Cena','Queso panela','40 g','aoab',1],['Cena','Leche deslactosada descremada','1 taza','lecd',1]]
+    .map(([tiempo,alimento,cantidad,grupo,eq])=>({tiempo,alimento,cantidad,grupo,eq}));
+  const tot={kcal:0,hc:0,p:0,l:0};items.forEach(i=>{const s=SMAE_K[i.grupo];tot.kcal+=i.eq*s.kcal;tot.hc+=i.eq*s.hc;tot.p+=i.eq*s.p;tot.l+=i.eq*s.l});
+  const rec={items,tot};
+  const pool=[];
+
+  pool.push(NUM({id:'crPerd',etapa:'A',nivel:'basico',orden:1,etiqueta:'Pérdida de peso',
+    enunciado:`Peso habitual hace ${meses} meses: ${pesoHab} kg; peso actual: ${peso} kg. Calcula el porcentaje de pérdida de peso.`,unidad:'%',valor:perd,tol:0.3,dec:1,
+    pasos:`% pérdida = (${pesoHab} − ${peso}) ÷ ${pesoHab} × 100 = ${perd} %. Más de 10 % en menos de 6 meses es criterio fenotípico GLIM de desnutrición grave.`,
+    errores:[{valor:r1((pesoHab-peso)/peso*100,1),tol:0.3,por:'Dividiste entre el peso actual. El porcentaje de pérdida se calcula sobre el peso habitual (el de referencia antes de enfermar); dividir entre el actual sobreestima la pérdida.'},{valor:r1(pesoHab-peso,1),tol:0.3,por:'Ese es el cambio en kilogramos, no el porcentaje. Los criterios (GLIM, Blackburn) usan % del peso habitual porque 5 kg no significan lo mismo en una persona de 50 kg que en una de 100 kg.'}],
+    porGenerico:'(peso habitual − peso actual) ÷ peso habitual × 100.',pista:'Divide entre el peso habitual.'}));
+
+  const GL=['Desnutrición grave (GLIM etapa 2)','Desnutrición moderada (GLIM etapa 1)','Sin desnutrición: el IMC es normal','No se puede diagnosticar sin albúmina'];
+  pool.push(MC(g,{id:'crGlim',etapa:'A',nivel:'intermedio',orden:2,grupo:'glim',etiqueta:'Diagnóstico de desnutrición (GLIM)',
+    enunciado:`Pérdida de ${perd} % en ${meses} meses, IMC ${imc} kg/m², pantorrilla ${pant} cm, ingesta ≈ ${Math.round(tot.kcal/reqK*100)} % de la meta y PCR ${pcr} mg/L. ¿Qué diagnóstico corresponde según GLIM?`,correcta:GL[0],
+    ideal:'GLIM pide al menos un criterio fenotípico (pérdida de peso, IMC bajo o masa muscular reducida) y uno etiológico (ingesta reducida o inflamación). Aquí hay los dos de sobra, y la pérdida >10 % en <6 meses gradúa la desnutrición como grave (etapa 2).',
+    pista:'Etapa 2: pérdida >10 % en los últimos 6 meses.',
+    distractores:[{t:GL[1],por:`La etapa 1 corresponde a 5–10 % de pérdida en 6 meses; ella perdió ${perd} % en ${meses} meses, que ya es etapa 2 (grave).`},
+      {t:GL[2],por:'Un IMC normal no descarta desnutrición: GLIM usa la pérdida de peso como criterio fenotípico independiente. En personas que partían de un peso normal, la pérdida rápida es el dato más sensible.'},
+      {t:GL[3],por:'La albúmina no es criterio GLIM. Con PCR alta, la IL-6 reduce su síntesis hepática y aumenta su escape al intersticio: refleja inflamación, no reservas proteicas.'}]}));
+
+  const AN=['Anemia mixta: ferropenia y deficiencia de B12','Anemia por enfermedad crónica sin deficiencia de hierro','Anemia megaloblástica por deficiencia de folato','Anemia ferropénica pura'];
+  pool.push(MC(g,{id:'crAnemia',etapa:'B',nivel:'intermedio',orden:2,etiqueta:'Interpretación de la anemia',
+    enunciado:`Hb ${hb} g/dL, VCM ${vcm} fL (normal), ADE ${ade} % (alto), ferritina ${ferr} ng/mL con PCR ${pcr} mg/L, saturación de transferrina ${sat} %, B12 ${b12} pg/mL y folato normal. ¿Cómo la interpretas?`,correcta:AN[0],
+    ideal:'El VCM normal con ADE alto indica dos poblaciones de eritrocitos: microcitos (falta de hierro) y macrocitos (falta de B12) que se "promedian". La ferritina es reactante de fase aguda: con inflamación, un valor <100 ng/mL ya sugiere ferropenia, y aquí está <30 con saturación <16 %. La B12 baja se explica por la resección ileal: el íleon terminal es el único sitio donde se absorbe el complejo B12-factor intrínseco.',
+    pista:'VCM normal + ADE alto = dos tipos de eritrocitos mezclados.',
+    distractores:[{t:AN[1],por:`En la anemia de la inflamación la ferritina suele estar normal o alta (la hepcidina secuestra el hierro en macrófagos). Una ferritina de ${ferr} ng/mL aun con PCR alta y saturación de ${sat} % indica deficiencia real de hierro.`},
+      {t:AN[2],por:'El folato es normal; la deficiencia megaloblástica aquí es de B12, por la resección del íleon terminal. Dar sólo ácido fólico podría corregir parcialmente la anemia y enmascarar el daño neurológico de la falta de B12.'},
+      {t:AN[3],por:`La ferropenia pura daría VCM bajo; el VCM normal con ADE de ${ade} % y B12 de ${b12} pg/mL revela un componente megaloblástico agregado.`}]}));
+
+  const RA=[`Alto riesgo: iniciar con 15–20 kcal/kg (${ini[0]}–${ini[1]} kcal), reponer K, Mg y P, dar tiamina y progresar en 4–7 días`,'Riesgo bajo: iniciar de inmediato con el 100 % de la meta (35 kcal/kg) porque come por vía oral y no tiene sonda','Riesgo moderado: iniciar con 30 kcal/kg y vigilar sólo la glucosa capilar; el K y el Mg se corrigen solos al comer','No aplica: el síndrome de realimentación sólo ocurre con nutrición parenteral o enteral por sonda, no por vía oral'];
+  pool.push(MC(g,{id:'crRealim',etapa:'B',nivel:'avanzado',orden:3,etiqueta:'Riesgo de realimentación',
+    enunciado:`Antes de iniciar el plan: K ${K} mmol/L, Mg ${Mg} mg/dL, P ${Pp} mg/dL, pérdida de ${perd} % e ingesta baja desde hace semanas. ¿Cómo clasificas el riesgo de realimentación y cómo inicias?`,correcta:RA[0],
+    ideal:'Los niveles bajos de potasio o magnesio ANTES de alimentar son por sí solos criterio de alto riesgo (NICE), y se suman la pérdida >10 % y la ingesta baja. Al reintroducir glucosa, la insulina mete fosfato, potasio y magnesio a la célula para la glucólisis y la síntesis de ATP; su concentración sérica cae y aparecen arritmias, falla respiratoria y cardiaca. Por eso se empieza bajo, se repone y se progresa escalonado.',
+    pista:'Electrolitos bajos antes de alimentar.',
+    distractores:[{t:RA[1],por:'Con K y Mg bajos el riesgo es alto: la carga completa de glucosa provoca una caída brusca de fósforo, potasio y magnesio séricos por la entrada intracelular estimulada por la insulina.'},
+      {t:RA[2],por:'30 kcal/kg es la meta, no el inicio en riesgo alto; vigilar sólo la glucosa deja pasar la hipofosfatemia, que es la alteración más peligrosa (depleción de ATP y 2,3-DPG).'},
+      {t:RA[3],por:'Ocurre con cualquier vía (oral, enteral o parenteral): lo que lo desencadena es la reintroducción de hidratos tras un periodo de ingesta baja.'}]}));
+
+  const IV=['Fibra insoluble restringida y textura suave en 5–6 tiempos con suplemento polimérico; progresar de 15–20 a 35 kcal/kg vigilando K, Mg y P, y coordinar B12, hierro y vitamina D con el médico',
+    'Dieta alta en fibra con salvado, cereales integrales y verduras crudas en 3 comidas para regular el tránsito intestinal y alimentar a la microbiota del colon',
+    'Dieta muy baja en grasa (<20 g/d) con triglicéridos de cadena media y fórmula elemental para controlar la diarrea por malabsorción y reducir las evacuaciones',
+    'Iniciar de inmediato 40 kcal/kg y 2 g/kg de proteína con suplemento hipercalórico en bolos para recuperar en pocas semanas el peso y la masa muscular'];
+  pool.push(MC(g,{id:'crInterv',etapa:'I',nivel:'intermedio',orden:6,grupo:'interv',etiqueta:'Intervención nutricia',
+    enunciado:'Enterorresonancia: estenosis fibrótica ileal de 4 cm sin obstrucción completa. Le dijeron que "la fibra le ayudaría al intestino". ¿Qué intervención indicas?',correcta:IV[0],
+    ideal:'En Crohn estenosante ESPEN recomienda dieta baja en fibra insoluble y residuo, con textura suave y fraccionada; el suplemento oral polimérico sube la densidad energética sin aumentar el volumen. La progresión escalonada protege del síndrome de realimentación, y las deficiencias de B12 (íleon resecado) y hierro (intolerancia oral, inflamación) se corrigen por vía parenteral con el médico.',
+    pista:'Piensa en el segmento estrecho y en los electrolitos bajos.',
+    distractores:[{t:IV[1],por:'Con estenosis fibrótica la luz está reducida. La fibra insoluble no se fermenta, conserva su volumen y puede formar bezoares que se impactan en el segmento estrecho y obstruyen. El dolor 30–60 min después de comer ya indica paso lento por la estenosis.'},
+      {t:IV[2],por:`Con una resección de ${resec} cm (<100 cm) la diarrea es colerética: los ácidos biliares no reabsorbidos llegan al colon y estimulan la secreción de cloro y agua. La síntesis hepática compensa la pérdida y la grasa SÍ se absorbe (las heces no flotan ni tienen grasa visible). Restringir grasa quita densidad energética a quien no tolera volumen; los TCM se reservan para resecciones >100 cm con esteatorrea, y el manejo de esta diarrea es un secuestrante de ácidos biliares (indicación médica).`},
+      {t:IV[3],por:'Con K y Mg bajos el riesgo de realimentación es alto. La carga de glucosa eleva la insulina, que mete fosfato, potasio y magnesio a la célula; caen en suero y aparecen arritmias, falla respiratoria y cardiaca. Además 40 kcal/kg excede la meta de ESPEN (30–35 kcal/kg).'}]}));
+
+  const FB=['Restringir la fibra insoluble: verduras cocidas y peladas, sin cáscaras, semillas, crudos ni salvado','Aumentar la fibra insoluble con pan integral, salvado de trigo y verduras crudas en cada comida','Eliminar de forma permanente todas las verduras y frutas, aunque estén cocidas y peladas','Sustituir parte de los alimentos sólidos por fibra en polvo disuelta en agua dos veces al día'];
+  pool.push(MC(g,{id:'crFibra',etapa:'I',nivel:'basico',orden:6,grupo:'interv',etiqueta:'Fibra y textura',
+    enunciado:'Incorporó ensaladas crudas, manzana con cáscara, pan integral y frijoles enteros "por la fibra", y tiene dolor cólico 30–60 min después de comer. Con estenosis ileal, ¿qué le indicas?',correcta:FB[0],
+    ideal:'La fibra insoluble conserva su volumen a lo largo del intestino y no se fermenta; en un segmento estrecho puede impactarse y causar obstrucción. Cocer y pelar ablanda la pared celular vegetal y reduce el residuo sin quitar vitaminas ni la mayor parte de la fibra soluble.',
+    pista:'¿Qué pasa con un residuo voluminoso al pasar por un segmento estrecho?',
+    distractores:[{t:FB[1],por:'Es justo lo que le está causando dolor: el residuo insoluble y voluminoso tiene dificultad para pasar la estenosis y puede formar un bezoar que la obstruya.'},
+      {t:FB[2],por:'No hace falta eliminarlas: cocidas, peladas y sin semillas se toleran y aportan potasio, folato y vitamina C, que ella necesita. Restringir de más empobrece la dieta y la variedad.'},
+      {t:FB[3],por:'Los suplementos de fibra insoluble tienen el mismo problema de volumen; además sustituir comida real reduce energía y proteína en una paciente desnutrida.'}]}));
+
+  pool.push(NUM({id:'crProt',etapa:'I',nivel:'intermedio',orden:5,etiqueta:'Proteína',
+    enunciado:`Meta de proteína en Crohn activo con desnutrición: 1.5 g/kg. Peso actual ${peso} kg. ¿Cuántos gramos al día?`,unidad:'g/d',valor:reqP,tol:2,
+    pasos:`${peso} kg × 1.5 g/kg = ${reqP} g/d. ESPEN (EII activa): 1.2–1.5 g/kg/d; se usa el extremo alto por la inflamación y la pérdida muscular.`,
+    errores:[{valor:Math.round(0.8*peso),tol:2,por:'0.8 g/kg es la recomendación para adultos sanos. En la enfermedad inflamatoria activa el recambio proteico y la síntesis de proteínas de fase aguda aumentan; con 0.8 g/kg el balance nitrogenado queda negativo.'},{valor:Math.round(1.5*pesoHab),tol:2,por:'Usaste el peso habitual. En una paciente sin obesidad la proteína se calcula con el peso actual; el habitual sirve para medir la pérdida, no para prescribir.'}],
+    porGenerico:'Peso actual × 1.5 g/kg.',pista:'Usa el peso actual.'}));
+
+  const OX=['Calcio con las comidas, líquidos ≥2 L/d y moderar alimentos muy altos en oxalato, sin retirar los lácteos','Retirar todos los lácteos y suplementos de calcio para que no se formen más cristales de oxalato de calcio','Restringir los líquidos a 1 L/d para no aumentar el volumen de las evacuaciones ni la diarrea','Suplementar vitamina C en dosis altas (1 g/d) para mejorar la absorción del hierro de la dieta'];
+  pool.push(MC(g,{id:'crOxal',etapa:'I',nivel:'avanzado',orden:7,etiqueta:'Oxalato y riesgo de litiasis',
+    enunciado:'El EGO reporta densidad 1.028, orina ámbar concentrada y cristales de oxalato de calcio. Bebe ≈1 L/d. ¿Qué indicas?',correcta:OX[0],
+    ideal:'Tras la resección ileal, los ácidos biliares que llegan al colon aumentan su permeabilidad al oxalato, y la diarrea concentra la orina. El calcio de la comida se une al oxalato en la luz intestinal y se elimina en heces; tomar calcio con los alimentos y beber más agua reduce la saturación urinaria de oxalato de calcio.',
+    pista:'¿Dónde se une el calcio al oxalato para que NO se absorba?',
+    distractores:[{t:OX[1],por:'Paradójicamente aumenta los cálculos: sin calcio en el intestino queda más oxalato libre para absorberse en el colon. Además tolera la leche deslactosada y el yogur.'},
+      {t:OX[2],por:'La orina ya está concentrada (densidad 1.028). Restringir líquidos aumenta la saturación de oxalato de calcio y empeora la deshidratación por la diarrea.'},
+      {t:OX[3],por:'La vitamina C en dosis altas se metaboliza en parte a oxalato y aumenta su excreción urinaria; además el hierro se repondrá por vía intravenosa.'}]}));
+
+  pool.push(PES(g,{nivel:'basico',
+    ok:{p:'Desnutrición relacionada con enfermedad crónica',e:'inflamación activa de la enfermedad de Crohn con ingesta reducida por dolor posprandial secundario a estenosis ileal',s:`pérdida de ${perd} % en ${meses} meses, pantorrilla de ${pant} cm y PCR de ${pcr} mg/L`},
+    valida:{p:'Ingestión oral inadecuada',e:'miedo a comer por el dolor (sitofobia)',s:`recordatorio de ≈${fmt(tot.kcal)} kcal (${Math.round(tot.kcal/reqK*100)} % de la meta) y omisión de la cena 3–4 días por semana`,porque:'Ya cumple criterios GLIM de desnutrición (fenotípico: pérdida >10 % en <6 meses; etiológico: ingesta reducida e inflamación). Diagnosticar sólo la ingesta subestima la severidad y el riesgo de realimentación.'},
+    alt:[{p:'Malabsorción de grasas',e:'exceso de grasa en la dieta que acelera el tránsito',s:`albúmina de ${alb} g/dL como evidencia de desnutrición`,por:`Con una resección de ${resec} cm (<100 cm) el hígado compensa la pérdida de ácidos biliares y la grasa se absorbe; las heces no flotan ni tienen grasa visible, lo que orienta a diarrea colerética, no a esteatorrea. La dieta trae sólo ≈${tot.l} g de grasa, y la albúmina no es criterio de desnutrición: con PCR alta la IL-6 baja su síntesis y aumenta su escape capilar.`},
+      {p:'Ingestión excesiva de energía',e:'deficiencia de lactasa que obliga a evitar todos los lácteos',s:`hemoglobina de ${hb} g/dL con VCM normal`,por:`Contradice el recordatorio y la pérdida de peso. Tolera leche deslactosada y yogur, y retirar lácteos quitaría calcio, que une oxalato en el intestino. La Hb baja con VCM normal y ADE alto es una anemia mixta (ferropenia + B12) por malabsorción ileal y pérdidas inflamatorias, no un signo de la ingesta.`}],
+    ideal:'La cadena causal completa: la inflamación activa y la estenosis (dolor al comer) reducen la ingesta y aumentan el catabolismo; el resultado medible es la pérdida >10 % con masa muscular baja y PCR elevada. Es el problema que define la severidad y el riesgo de realimentación.'}));
+
+  const abcd=(text,category,why)=>({text,category,why,trampa:true});
+  const dx=`Enfermedad de Crohn ileal estenosante (B2) con desnutrición relacionada con enfermedad crónica (GLIM grave, pérdida ${perd} %), anemia mixta, hipokalemia e hipomagnesemia: alto riesgo de realimentación`;
+  return{sub:'Crohn estenosante',recordatorio:rec,plan:{kcal:reqK,p:reqP},severe:true,
+    rangos:{ref:peso,kcalKg:[30,35],protKg:[1.2,1.5],nota:`Meta final (ESPEN, EII): 30–35 kcal/kg y 1.2–1.5 g/kg. Por el alto riesgo de realimentación se inicia con 15–20 kcal/kg (${ini[0]}–${ini[1]} kcal) y se progresa en 4–7 días.`},
+    paciente:{nombre:nombre(g,'F'),sexo,edad,ocup:'Diseñadora gráfica',exp:expNum(g)},
+    motivo:'"Me da miedo comer porque me duele; me dijeron que la fibra me ayudaría al intestino."',
+    antecedentes:[['Patológicos',`Enfermedad de Crohn ileocecal de 5 años (Montreal A2 L1 B2, estenosante). Resección ileal de ${resec} cm hace 2 años con anastomosis ileocólica; colon íntegro.`],
+      ['Estudios','Enterorresonancia: estenosis fibrótica ileal de 4 cm, sin obstrucción completa'],
+      ['Medicamentos','Adalimumab 40 mg cada 14 días. Suspendió el sulfato ferroso oral por intolerancia.']],
+    signos:[['Síntomas','Dolor cólico periumbilical 30–60 min después de comer, con distensión'],['Evacuaciones','4–5/día, Bristol 6, sin sangre; no flotan ni tienen grasa visible'],['Exploración','Fatiga, palidez, queilitis angular, mucosas semisecas'],['Signos vitales',`TA 100/64 mmHg · FC 96 lpm`]],
+    antropo:[['Peso habitual (hace 4 meses)',`${pesoHab} kg`],['Peso actual',`${peso} kg`],['Talla',`${talla} m`],['IMC',`${imc} kg/m²`],['Circunferencia de pantorrilla',`${pant} cm`],['Circunferencia muscular de brazo',`${cmb} cm`]],
+    dieta:{texto:'Omite la cena 3–4 días por semana por miedo al dolor. Incorporó ensaladas crudas, manzana con cáscara, pan integral y frijoles enteros "por la fibra". Tolera leche deslactosada. Líquidos ≈1 L/d. En el desayuno toma té sin azúcar. Registro de 24 horas con medidas caseras (tabla de abajo).',est:''},
+    labs:[{grupo:'Química sanguínea',items:[lab('Glucosa',g.int(76,88),'mg/dL',70,99,0),lab('Urea',g.int(16,22),'mg/dL',15,45,0),lab('Creatinina',r1(g.rnd(0.52,0.62),2),'mg/dL',0.5,1.1,2),lab('Albúmina',alb,'g/dL',3.5,5),lab('PCR',pcr,'mg/L',null,5,0)]},
+      {grupo:'Electrolitos y micronutrimentos',items:[lab('Sodio',g.int(134,137),'mmol/L',135,145,0),lab('Potasio',K,'mmol/L',3.5,5),lab('Magnesio',Mg,'mg/dL',1.7,2.4),lab('Fósforo',Pp,'mg/dL',2.5,4.5),lab('Zinc',g.int(52,62),'µg/dL',70,120,0),lab('25-OH vitamina D',g.int(14,19),'ng/mL',30,100,0)]},
+      {grupo:'Biometría y hierro',items:[lab('Hemoglobina',hb,'g/dL',...hbRef('F')),lab('VCM',vcm,'fL',80,100,0),lab('ADE',ade,'%',11.5,14.5),lab('Ferritina',ferr,'ng/mL',30,300,0),lab('Saturación de transferrina',sat,'%',20,45,0),lab('Vitamina B12',b12,'pg/mL',200,900,0),lab('Folato',r1(g.rnd(8,12),1),'ng/mL',4,20)]},
+      {grupo:'Marcadores intestinales',items:[lab('Calprotectina fecal',calp,'µg/g',null,50,0)]},
+      {grupo:'Perfil lipídico',items:[lab('Colesterol total',ct,'mg/dL',null,200,0),lab('Triglicéridos',tg,'mg/dL',null,150,0),lab('HDL',hdl,'mg/dL',50,null,0),lab('LDL (Friedewald)',ldl,'mg/dL',null,130,0)]},
+      {grupo:'Examen general de orina',items:[lab('Densidad',1.028,'',1.005,1.030,3),qual('Aspecto','Ámbar, concentrada','Amarillo claro',true),qual('Cetonas','Trazas','Negativo',true),qual('Cristales','Oxalato de calcio escasos','Ausentes',true)]}],
+    abcdFijo:[abcd(`Pérdida de ${perd} % del peso en ${meses} meses`,'A','El cambio de peso es antropométrico aunque se exprese como porcentaje: compara dos mediciones del cuerpo.'),
+      abcd(`Circunferencia muscular de brazo: ${cmb} cm`,'A','Se calcula con la circunferencia de brazo y el pliegue tricipital: es antropométrico.'),
+      abcd(`Calprotectina fecal: ${calp} µg/g`,'B','Es un análisis de laboratorio en heces (marcador de inflamación intestinal): bioquímico.'),
+      abcd(`Ferritina ${ferr} ng/mL con PCR elevada`,'B','Es bioquímico. Además, la ferritina es reactante de fase aguda: con inflamación, un valor <100 ng/mL ya sugiere ferropenia.'),
+      abcd('Cristales de oxalato de calcio en el EGO','B','El examen general de orina es laboratorio: bioquímico, aunque no sea sangre.'),
+      abcd('Dolor cólico 30–60 min después de comer','C','Es un síntoma referido en la historia clínica: clínico, aunque ocurra al comer.'),
+      abcd('Queilitis angular','C','Es un signo físico de la exploración (sugiere deficiencia de hierro, B2 o B6): clínico.'),
+      abcd('Evacuaciones Bristol 6 que no flotan','C','La forma de las evacuaciones es un dato de la historia clínica: clínico.'),
+      abcd('Omite la cena por miedo al dolor','D','Describe cuándo y cuánto come: es una conducta alimentaria, dietético.'),
+      abcd('Ensaladas crudas y manzana con cáscara "por la fibra"','D','Describe qué come y cómo lo prepara: dietético.')],
+    prefill:{sexo,edad,peso,talla:Math.round(talla*100)},pool,dxFinal:dx};
+}
+
 registrar('digest',{nombre:'Dietoterapia Digestiva',
-  temas:[{id:'erge',n:'ERGE',min:'basico'},{id:'sii',n:'Intestino irritable',min:'basico'},{id:'masld',n:'Hígado graso (EHMet)',min:'basico'},{id:'cirrosis',n:'Cirrosis hepática',min:'intermedio'}],
-  build:(g,o)=>o.tema==='erge'?buildErge(g):o.tema==='sii'?buildSii(g):o.tema==='masld'?buildMasld(g):buildCirrosis(g,o),
+  temas:[{id:'erge',n:'ERGE',min:'basico'},{id:'sii',n:'Intestino irritable',min:'basico'},{id:'masld',n:'Hígado graso (EHMet)',min:'basico'},{id:'cirrosis',n:'Cirrosis hepática',min:'intermedio'},{id:'crohn',n:'Enfermedad de Crohn',min:'intermedio'}],
+  build:(g,o)=>o.tema==='erge'?buildErge(g):o.tema==='sii'?buildSii(g):o.tema==='masld'?buildMasld(g):o.tema==='crohn'?buildCrohn(g):buildCirrosis(g,o),
   demo:{tema:'cirrosis',fix:{nombre:'Miguel Ángel Salazar Ibarra',ocup:'Mecánico automotriz',sexo:'M',edad:52,talla:1.72,peso:78.5,asc:'moderada',edema:'leve',etiol:'por EHMet + alcohol',
     bili:2.4,alb:2.9,inr:1.6,Na:132,plt:82,ast:86,alt:41,amon:58,hg:22,varices:'várices grandes (grado III)',
     motivo:'Hospitalizado por descompensación ascítica (paracentesis de 4 L hace 3 semanas). Saciedad temprana, calambres nocturnos y pérdida visible de masa en brazos y muslos.'}}});

@@ -185,6 +185,7 @@ function buildDesn(g,dif){
         {t:OP[3],por:'Mantener sin vía oral agrava la atrofia intestinal y la translocación bacteriana; los líquidos IV además arriesgan sobrecarga en un corazón atrófico. La vía oral o enteral con F-75 es la de elección.'}]}));
   }
   pool.push(PES(g,{ok:{p:'Desnutrición',e:'ingesta insuficiente de energía y proteína e infecciones repetidas',s:corr===C[2]?`talla/edad Z ${teZ}`:`peso/talla Z ${ptZ}${pb<12.5?`, perímetro braquial ${pb} cm`:''}${edema?' y edema bilateral':''}`},
+    valida:{p:'Ingesta inadecuada de proteína',e:'dieta basada en café, pan, caldo de frijol y atole por inseguridad alimentaria',s:'consumo ocasional de carne, huevo o fruta',porque:'La baja ingesta de proteína de alto valor biológico es real, pero ya hay desnutrición medida con los indicadores OMS: diagnosticar sólo la ingesta subestima la severidad y retrasa el tratamiento por fases (estabilización y rehabilitación).'},
     alt:[ALT_PED.protExc,ALT_PED.pantallas,ALT_PES.deglucion],ideal:'Los indicadores antropométricos sustentan el diagnóstico; la etiología combina déficit de ingesta y el círculo infección-desnutrición: cada infección aumenta el gasto y reduce el apetito y la absorción.'}));
   const dx=`Preescolar de ${meses} meses · ${corr}`;
   return{sub:'Desnutrición',severe:corr===C[1],

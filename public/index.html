@@ -111,11 +111,11 @@ tr.ab td.v{color:var(--bad)}tr.lo td.v{color:var(--warn)}
 .okbox{border-left:3px solid var(--ok);background:rgba(92,201,138,.08);padding:10px 12px;border-radius:0 8px 8px 0;font-size:14px}
 .dots{display:flex;gap:6px}
 .dots i{width:22px;height:5px;border-radius:3px;background:var(--line)}
-.dots i.ok{background:var(--ok)}.dots i.bad{background:var(--bad)}.dots i.cur{background:var(--accent)}
+.dots i.ok{background:var(--ok)}.dots i.bad{background:var(--bad)}.dots i.mid{background:var(--warn)}.dots i.cur{background:var(--accent)}
 .summary{display:flex;flex-direction:column;gap:12px}
 .big{font-family:var(--f-display);font-weight:800;font-size:40px;line-height:1}
 .resp{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
-.mark{font-family:var(--f-mono);font-weight:600}.mark.ok{color:var(--ok)}.mark.bad{color:var(--bad)}
+.mark{font-family:var(--f-mono);font-weight:600}.mark.ok{color:var(--ok)}.mark.bad{color:var(--bad)}.mark.mid{color:var(--warn)}
 
 #fb .panel{border-top:4px solid var(--bad)}
 .pause{font-family:var(--f-mono);font-size:11px;letter-spacing:.14em;color:var(--bad);text-transform:uppercase}
@@ -158,7 +158,7 @@ legend{font-weight:600;font-size:13px;padding:0 4px}
 .pesf{display:flex;flex-direction:column;gap:10px}
 .pesf .field span{font-size:12px}
 .pesf select{font:inherit;font-size:14px;color:var(--fg);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:9px 10px;width:100%;white-space:normal}
-select.right{border-color:var(--ok)!important}select.wrong{border-color:var(--bad)!important}
+select.right{border-color:var(--ok)!important}select.wrong{border-color:var(--bad)!important}select.mid{border-color:var(--warn)!important}
 .formula{font-family:var(--f-mono);font-size:13px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 12px;overflow-x:auto}
 .exam{margin:0;font-size:13px;border-left:3px solid var(--xp);background:rgba(240,181,74,.08);padding:8px 12px;border-radius:0 8px 8px 0}
 table.plan input{font-family:var(--f-mono);font-size:15px;width:72px;color:var(--fg);background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 7px}
@@ -198,8 +198,47 @@ details.err p{margin:0}
 .pd.p1 i{height:92px;border-color:var(--xp)}.pd.p2 i{height:64px}.pd.p3 i{height:44px}
 .pd .med{font-family:var(--f-display);font-weight:800;font-size:22px}
 .pd.p1 .med{color:var(--xp)}.pd.p2 .med{color:#c9d3dd}.pd.p3 .med{color:#d29a6a}
+/* ABCD, monitoreo, R24H por grupo, plan por tiempos */
+.abcd{display:flex;flex-direction:column;gap:6px}
+.abrow{display:flex;align-items:center;gap:10px;justify-content:space-between;border:1px solid var(--line);border-radius:9px;padding:7px 10px;flex-wrap:wrap}
+.abtxt{font-size:14px;min-width:0;flex:1 1 220px}
+.abbtns{display:flex;gap:4px;flex:none}
+.abb{width:38px;height:34px;border-radius:7px;border:1px solid var(--line);background:var(--panel2);font-family:var(--f-mono);font-weight:600}
+.abb.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.abb.right{border-color:var(--ok);box-shadow:0 0 0 1px var(--ok) inset}.abb.wrong{background:var(--bad);border-color:var(--bad);color:#2b0703}
+.opts.multi .opt.on{border-color:var(--accent);background:rgba(79,191,176,.08)}
+.opt.miss{border-style:dashed;border-color:var(--ok)}
+.opt.mid,input.mid{border-color:var(--warn)}
+table.r24 input.right{border-color:var(--ok)}table.r24 input.wrong{border-color:var(--bad)}
+table.plan .v.ok{color:var(--ok)}table.plan .v.bad{color:var(--bad)}
+table.matriz input{width:54px;padding:4px 5px;font-size:14px}
+table.matriz td:first-child{min-width:150px}
+table.matriz tr.culp td{background:rgba(240,181,74,.12)}table.matriz tr.culp td:first-child{box-shadow:3px 0 0 var(--warn) inset}
+.pbars{display:flex;flex-direction:column;gap:6px;margin:8px 0}
+.pbar{display:grid;grid-template-columns:76px 1fr 52px;gap:2px 8px;align-items:center;font-size:13px}
+.pbar small{grid-column:2/4;color:var(--muted);font-family:var(--f-mono);font-size:11px}
+.pbar em{font-style:normal;font-family:var(--f-mono);text-align:right}
+.pb{position:relative;height:10px;border-radius:5px;background:var(--panel2);border:1px solid var(--line);overflow:hidden}
+.pb .band{position:absolute;left:73.08%;width:7.69%;top:0;bottom:0;background:rgba(92,201,138,.25)}
+.pb b{position:absolute;left:0;top:0;bottom:0;border-radius:5px;transition:width .2s}
+.pb b.ok{background:var(--ok)}.pb b.bad{background:var(--bad)}
+/* Panel del profesor y pausa */
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin-bottom:10px}
+.kpis div{border:1px solid var(--line);border-radius:9px;padding:8px 10px;background:var(--panel2)}
+.kpis span{display:block;font-size:11px;color:var(--muted);font-family:var(--f-mono);text-transform:uppercase;letter-spacing:.05em}
+.kpis b{font-family:var(--f-display);font-size:22px}.kpis b.warn{color:var(--warn)}
+table.profeT td{vertical-align:middle}table.profeT .pill{margin-left:4px}
+.chips-e{display:flex;gap:3px;flex-wrap:wrap}
+.chip-e{font-family:var(--f-mono);font-size:10.5px;font-weight:600;padding:2px 5px;border-radius:5px;border:1px solid var(--line)}
+.chip-e.ok{background:rgba(92,201,138,.2);border-color:var(--ok);color:var(--ok)}
+.chip-e.mid{background:rgba(240,181,74,.18);border-color:var(--warn);color:var(--warn)}
+.chip-e.bad{background:rgba(238,107,92,.18);border-color:var(--bad);color:var(--bad)}
+.chip-e.cur{border:1.5px dashed var(--accent);color:var(--accent)}
+.bar i.mid{background:var(--warn)}
+.pausaov{position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:rgba(5,10,12,.82);color:var(--fg);font-family:var(--f-display);font-size:24px;text-align:center;padding:24px}
+.pausaov[hidden]{display:none}
 @keyframes tin{from{transform:translateY(8px);opacity:.3}to{transform:none;opacity:1}}
-@media (prefers-reduced-motion:reduce){.toast{animation:none}.xpbar i{transition:none}}
+@media (prefers-reduced-motion:reduce){.toast{animation:none}.xpbar i,.pb b{transition:none}}
 </style>
 
 <div class="wrap">
@@ -272,6 +311,7 @@ details.err p{margin:0}
     <div class="pbody" id="partyBody"></div>
   </div>
 </div>
+<div class="pausaov" id="pausaOv" hidden role="alertdialog" aria-live="assertive">⏸ El profesor pausó la partida<br><small style="font-size:14px;font-family:var(--f-body,inherit)">Tu tiempo no corre mientras esté en pausa.</small></div>
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
 <script src="js/nube-web.js"></script>
@@ -286,6 +326,8 @@ details.err p{margin:0}
 <script src="js/salas/digest.js"></script>
 <script src="js/salas/car.js"></script>
 <script src="js/mapa.js"></script>
+<script src="js/fases.js"></script>
+<script src="js/plan.js"></script>
 <script src="js/juego.js"></script>
 <script src="js/partida.js"></script>
 
