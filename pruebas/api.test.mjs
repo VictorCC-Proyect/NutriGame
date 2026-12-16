@@ -7,7 +7,7 @@ function mundo() {
   const store = memoria(); let t = Date.UTC(2027, 0, 10);
   const api = async (correo, ruta, body, extra = {}) => {
     const r = await handle(new Request("https://x.test/api/" + ruta, { method: body ? "POST" : "GET", headers: { origin: "https://x.test", ...extra }, body: body ? JSON.stringify(body) : undefined }),
-      { store, salas: "SALAS", admins: [ADMIN], ahora: () => t, quien: async () => correo ? { uid: "u_" + correo.replace(/\W/g, "_"), email: correo, nombre: correo.split("@")[0] } : null });
+      { store, salas: "SALAS", ahora: () => t, quien: async () => correo ? { uid: "u_" + correo.replace(/\W/g, "_"), email: correo, admin: correo === ADMIN, nombre: correo.split("@")[0] } : null });
     const tx = await r.text(); let j; try { j = JSON.parse(tx); } catch { j = tx; } return { s: r.status, j };
   };
   return { store, api, pasa: ms => { t += ms; }, get t() { return t; } };
