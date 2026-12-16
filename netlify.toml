@@ -1,7 +1,6 @@
 # Guardia Nutricia · sitio estático + API de cuentas, códigos y clases (Netlify Functions + Blobs + Identity)
 [build]
   publish = "public"
-  command = "node scripts/empacar.mjs"
 
 [functions]
   node_bundler = "esbuild"

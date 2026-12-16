@@ -3,7 +3,7 @@
 Simulador clínico de nutrición con cuentas, clases en vivo y tareas.
 
 - `public/`: la página (sala gratis incluida).
-- `privado/salas/`: salas de paga. No se publican como archivos; el servidor las entrega a quien tiene acceso.
+- Salas de paga: **no están en este repositorio**. Viven en el servidor y se cambian desde “Mi cuenta → Casos de paga” (sólo administrador). Nunca subas aquí ese archivo.
 - `netlify/functions/api/`: servidor (cuentas, códigos, grupos, actividades).
 - `pruebas/`: pruebas del servidor (`npm test`).
 

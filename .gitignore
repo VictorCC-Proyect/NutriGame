@@ -1,3 +1,7 @@
 .netlify
 node_modules
-netlify/functions/api/salas.gen.mjs
+# Casos de paga: nunca en el repositorio
+privado/
+salas.gen.mjs
+casos_de_paga*
+Respaldo_*
