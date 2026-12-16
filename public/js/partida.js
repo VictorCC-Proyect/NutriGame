@@ -1,68 +1,35 @@
 "use strict";
 /* =====================================================================
-   partida.js — Partida privada (modo grupal en línea)
-   · El anfitrión elige nombre, número de casos, áreas y dificultad, y
-     comparte un código de 6 caracteres.
-   · Todos reciben EXACTAMENTE los mismos casos y preguntas: semilla de
-     la partida + índice del caso; sin repaso espaciado personal, sin
-     casos demostrativos y con la dificultad de la partida.
-   · El XP ganado en cada caso (preguntas, bonus de cierre y plan SMAE)
-     cuenta para la partida y también para el progreso personal.
-   · Ranking en vivo y podio final ordenados por XP.
-   · Panel en vivo del profesor (anfitrión): KPIs, fase del PAN de cada
-     alumno, inactividad (>60 s sin interacción) y puntos críticos del grupo
-     por etapa; puede pausar y reanudar.
-   Datos (capability db):
-     partidas/<código>  {host,nombre,n,salas,dif,seed,estado(lobby|jugando|pausada|terminada),creada,inicio,fin,final}
-     jugadores/<uid>    {partida,xp,xpCasos,hechos,caso,paso,sc,aciertos,resp,fase,hist,leyendo,lastActiveAt,fin,unido,ts}
-       sc   = puntajes (0–1) de las preguntas respondidas del caso en curso
-       hist = {caso: [[etapa, puntaje], …]} para el panel del profesor
-   Requiere: core.js, salas/*.js, mapa.js (ZONES), juego.js
+   partida.js — Clase: partidas en vivo y tareas con fecha límite.
+   · El profesor crea una partida (todos a la vez) o una tarea (cada quien
+     a su hora). Sus alumnos la ven solos en “Clase”, sin otro código.
+   · Todos reciben EXACTAMENTE los mismos casos y preguntas (semilla +
+     índice del caso).
+   · Panel en vivo, historial, calificaciones 0–10 y descarga para Excel.
+   Calificación = promedio de los casos; lo que no se contesta vale 0.
+   Requiere: core.js, salas, mapa.js (ZONES), juego.js y cuenta.js
    ===================================================================== */
 const Partida=(()=>{
-  const LS='guardia-nutricia-partida';
-  const ABC='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';           // sin 0/O ni 1/I
-  const NCASOS=[3,5,8,10,12,15,20];
-  let P=null,             // documento de la partida activa
-      yo=null,            // mi documento de jugador
-      jug=[],             // lista viva de jugadores [{id,...}]
-      nombres={},
-      unsubP=null,unsubJ=null,
-      vista='inicio';     // inicio | sala
-  const esHost=()=>!!(P&&UID&&P.host===UID);
-  /* Modo página pública (nube-web.js): identidad por apodo, sin cuentas */
-  const WEB=()=>!!(USER&&USER.modo==='web');
-  const sinPermiso=()=>WEB()?'revisa tu conexión a internet':'necesitas acceso de Colaborador a la página';
-  async function asegurarNombre(){
-    if(!WEB())return true;
-    const el=$('#pYo'),v=(el?el.value:USER.nombre()||'').trim();
-    if(!v){toast('Escribe tu nombre o apodo');if(el)el.focus();return false}
-    try{await USER.setNombre(v);return true}catch(e){toast('No se pudo guardar tu nombre: '+sinPermiso());return false}
-  }
-  const juego=()=>!!(yo&&P&&yo.partida===P.code);
-
-  /* ---------- utilidades ---------- */
-  const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-  const codigo=()=>Array.from({length:6},()=>ABC[Math.floor(Math.random()*ABC.length)]).join('');
+  const NCASOS=[1,2,3,5,8,10,12,15,20];
+  let P=null,yo=null,res=[],faltan=[],host=false,acts=null,vista='inicio',tipoN='partida',reloj=null,desfase=0,abierto=null;
+  const esc=t=>Cuenta.esc(t),api=(r,b)=>Cuenta.api(r,b);
+  const ahora=()=>Date.now()+desfase;
+  const juego=()=>!!(yo&&P);
+  const tarea=()=>P&&P.tipo==='tarea';
+  const nombreSala=a=>(ZONES.find(z=>z.area===a)||{}).name||a;
   const salasDisp=dif=>ZONES.filter(z=>z.area&&SALAS[z.area]&&(z.area==='uci'?dif==='avanzado':SALAS[z.area].temas.some(t=>rank(t.min)<=rank(dif))));
-  const nombreSala=a=>(SALAS[a]&&SALAS[a].nombre)||a;
-  const lsGet=()=>{try{return localStorage.getItem(LS)}catch(e){return null}};
-  const lsSet=v=>{try{v?localStorage.setItem(LS,v):localStorage.removeItem(LS)}catch(e){}};
+  const cuando=t=>new Date(t).toLocaleString('es-MX',{weekday:'short',day:'numeric',month:'short',hour:'numeric',minute:'2-digit'});
+  const cal=x=>(Math.round((x||0)*10)/10).toFixed(1);
+  const calC=x=>x>=8?'ok':x>=6?'mid':'bad';
 
-  /* Orden de las salas: cada "vuelta" recorre todas las áreas elegidas en
-     orden aleatorio (sembrado), para que queden balanceadas. */
-  function secuencia(p){
-    const g=makeRng((p.seed^0x5bd1e995)>>>0),seq=[];
-    while(seq.length<p.n)seq.push(...g.shuffle(p.salas));
-    return seq.slice(0,p.n);
-  }
-  /* Caso i de la partida: idéntico para todos los jugadores */
+  /* Orden de las salas: cada “vuelta” recorre todas las áreas elegidas */
+  function secuencia(p){const g=makeRng((p.seed^0x5bd1e995)>>>0),seq=[];while(seq.length<p.n)seq.push(...g.shuffle(p.salas));return seq.slice(0,p.n)}
+  /* Caso i: idéntico para todos */
   function casoPartida(p,i){
-    const area=secuencia(p)[i],S=SALAS[area],dif=p.dif;
+    const area=secuencia(p)[i],S=SALAS[area],dif=p.dif;if(!S)return null;
     const temas=area==='uci'?S.temas:S.temas.filter(t=>rank(t.min)<=rank(dif));
-    for(let k=0;k<6;k++){                                 // reintentos deterministas
-      const g=makeRng(((p.seed*1000+i)*31+k*7919)>>>0);
-      const tema=g.pick(temas).id;
+    for(let k=0;k<6;k++){
+      const g=makeRng(((p.seed*1000+i)*31+k*7919)>>>0),tema=g.pick(temas).id;
       let c;try{c=S.build(g,{tema,dif,fix:null})}catch(e){console.error(e);continue}
       Object.assign(c,{area,tema,areaName:S.nombre,isDemo:false,uci:area==='uci'});
       c.planObj=planDe(c);
@@ -70,290 +37,255 @@ const Partida=(()=>{
       completarCaso(c,g);
       c.preguntas=armarPreguntas(c.pool,dif,g,true);
       c.ui={step:0,results:[],scores:[],sel:{},t0:{},answered:false,xp:0,pista:{},plan:null};
-      c.partida={code:p.code,i,n:p.n};
+      c.partida={code:p.id,i,n:p.n,t:p.tipo==='tarea'?'Tarea':'Partida'};
       return c;
     }
     return null;
   }
 
-  /* ---------- escritura serializada de mi documento ---------- */
-  let escribiendo=false,pendiente=false;
-  async function escribir(){
-    if(!DB||!UID||!yo)return;
-    if(escribiendo){pendiente=true;return}
-    escribiendo=true;
-    try{do{pendiente=false;await DB.doc(`jugadores/${UID}`).set({...yo,ts:Date.now()})}while(pendiente)}
-    catch(e){toast('No se pudo guardar tu avance en la partida','');console.error(e)}
-    escribiendo=false;
+  /* ---------- guardar mi avance: agrupa envíos y reintenta sin señal ---------- */
+  const LSK=()=>`gn-av:${Cuenta.yo().uid}:${P.id}`;
+  let tE=null,enviando=false,otra=false;
+  function escribir(ms=1200){if(!juego())return;try{localStorage.setItem(LSK(),JSON.stringify(yo))}catch(e){}clearTimeout(tE);tE=setTimeout(enviar,ms)}
+  async function enviar(){
+    if(!juego())return;if(enviando){otra=true;return}enviando=true;const id=P.id,mio=yo;
+    try{const r=await api(`actividad/${id}/avance`,mio);mio.cal=r.cal;if(mio.fin&&P&&P.id===id){const k=LSK();try{localStorage.removeItem(k)}catch(e){}render()}}
+    catch(e){if(e.red){tE=setTimeout(enviar,8000)}else toast(e.message)}
+    enviando=false;if(otra){otra=false;enviar()}
   }
-  const totalXp=()=>(yo.xpCasos||[]).reduce((a,b)=>a+(b||0),0);
+  addEventListener('online',()=>enviar());
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){if(tE&&juego()&&!yo.fin){clearTimeout(tE);enviar()}}else latir(0)});
 
+  const totalXp=()=>(yo.xpCasos||[]).reduce((a,b)=>a+(b||0),0);
+  const detalle=(c,sc)=>sc.map((x,k)=>[etapaDe(c.preguntas[k]),r1(x,2),c.preguntas[k].etiqueta]);
   /* Llamado por juego.js tras cada respuesta y cada ganancia de XP del caso */
   function sync(){
-    if(!juego()||!current||!current.partida||current.partida.code!==P.code)return;
-    const c=current,i=c.partida.i,u=c.ui;
-    yo.xpCasos=(yo.xpCasos||[]).slice();yo.xpCasos[i]=u.xp;
-    yo.xp=totalXp();
-    const sc=(u.scores||[]).filter(x=>x!=null);
-    if(!c.done){yo.caso=i;yo.paso=sc.length;yo.sc=sc.map(x=>r1(x,2));yo.fase=sc.length<c.preguntas.length?etapaDe(c.preguntas[sc.length]):''}
-    yo.hist=Object.assign({},yo.hist||{},{[i]:sc.map((x,k)=>[etapaDe(c.preguntas[k]),r1(x,2)])});
-    yo.aciertos=r1((yo.aciertosBase||0)+sc.reduce((a,b)=>a+b,0),2);
-    yo.resp=(yo.respBase||0)+sc.length;
-    yo.lastActiveAt=Date.now();
+    if(!juego()||!current||!current.partida||current.partida.code!==P.id)return;
+    const c=current,i=c.partida.i,u=c.ui,sc=(u.scores||[]).filter(x=>x!=null);
+    yo.xpCasos=Array.from({length:Math.max(i+1,(yo.xpCasos||[]).length)},(_,k)=>(yo.xpCasos||[])[k]||0);yo.xpCasos[i]=u.xp;yo.xp=totalXp();
+    if(!c.done){yo.caso=i;yo.paso=sc.length;yo.sc=sc.map(x=>r1(x,2));yo.fase=sc.length<c.preguntas.length?etapaDe(c.preguntas[sc.length]):'';
+      yo.aciertos=r1((yo.aciertosBase||0)+sc.reduce((a,b)=>a+b,0),2);yo.resp=(yo.respBase||0)+sc.length}
+    yo.hist={...yo.hist,[i]:detalle(c,sc)};yo.np={...yo.np,[i]:c.preguntas.length};
     escribir();barra();
   }
   function finCaso(){
-    if(!juego()||!current||!current.partida)return;
-    const u=current.ui,sc=(u.scores||[]).filter(x=>x!=null);
-    yo.aciertosBase=r1((yo.aciertosBase||0)+sc.reduce((a,b)=>a+b,0),2);
-    yo.respBase=(yo.respBase||0)+sc.length;
-    yo.aciertos=yo.aciertosBase;yo.resp=yo.respBase;
-    yo.hist=Object.assign({},yo.hist||{},{[current.partida.i]:sc.map((x,k)=>[etapaDe(current.preguntas[k]),r1(x,2)])});
-    yo.hechos=current.partida.i+1;yo.caso=yo.hechos;yo.paso=0;yo.sc=[];yo.fase=yo.hechos>=P.n?'fin':'';yo.leyendo=false;yo.lastActiveAt=Date.now();
-    yo.xpCasos=(yo.xpCasos||[]).slice();yo.xpCasos[current.partida.i]=u.xp;yo.xp=totalXp();
-    if(yo.hechos>=P.n){yo.fin=true;yo.finTs=Date.now();toast('¡Terminaste los casos de la partida!','xp')}
-    escribir();barra();
+    if(!juego()||!current||!current.partida||current.partida.code!==P.id)return;
+    const c=current,i=c.partida.i,u=c.ui,sc=(u.scores||[]).filter(x=>x!=null);
+    yo.aciertosBase=r1((yo.aciertosBase||0)+sc.reduce((a,b)=>a+b,0),2);yo.respBase=(yo.respBase||0)+sc.length;yo.aciertos=yo.aciertosBase;yo.resp=yo.respBase;
+    yo.hist={...yo.hist,[i]:detalle(c,sc)};yo.np={...yo.np,[i]:c.preguntas.length};
+    yo.hechos=i+1;yo.caso=yo.hechos;yo.paso=0;yo.sc=[];yo.fase='';yo.leyendo=false;
+    yo.xpCasos=(yo.xpCasos||[]).slice();yo.xpCasos[i]=u.xp;yo.xp=totalXp();
+    if(yo.hechos>=P.n){yo.fin=true;toast(tarea()?'¡Terminaste la tarea!':'¡Terminaste los casos de la partida!','xp')}
+    escribir(300);barra();
   }
 
   /* ---------- jugar ---------- */
+  const puedeJugar=()=>juego()&&yo.hechos<P.n&&P.estado==='jugando'&&(!tarea()||P.limite>ahora());
   function abrirCaso(){
     if(!juego())return;
-    if(P.estado!=='jugando'){toast(P.estado==='lobby'?'El anfitrión aún no inicia la partida':P.estado==='pausada'?'La partida está en pausa':'La partida ya terminó');return}
-    if(yo.hechos>=P.n){abrir();return}
+    if(!puedeJugar()){if(yo.hechos<P.n)toast(P.estado==='lobby'?'Tu profesor aún no inicia la partida':P.estado==='pausada'?'La partida está en pausa':tarea()?'La tarea ya cerró':'La partida ya terminó');abrir();return}
     const i=yo.hechos;
-    if(current&&current.partida&&current.partida.code===P.code&&current.partida.i===i&&!current.done){cerrar(true);openCase();return}
-    const c=casoPartida(P,i);if(!c){toast('No se pudo generar el caso');return}
-    // Reanudar si ya habías respondido parte de este caso (recarga de página)
-    if(yo.caso===i&&yo.paso>0){
-      c.ui.scores=(yo.sc||[]).slice(0,c.preguntas.length);
-      c.ui.results=c.ui.scores.map(x=>x>=1);
-      c.ui.xp=(yo.xpCasos||[])[i]||0;
-      c.ui.step=Math.min(c.ui.scores.length,c.preguntas.length-1);
-      if(c.ui.scores.length>=c.preguntas.length)c.ui.answered=true;
+    if(current&&current.partida&&current.partida.code===P.id&&current.partida.i===i&&!current.done){cerrar(true);openCase();return}
+    const c=casoPartida(P,i);if(!c){toast('No se pudo abrir el caso. Recarga la página.');return}
+    if(yo.caso===i&&yo.paso>0){                          // reanudar tras recargar
+      c.ui.scores=(yo.sc||[]).slice(0,c.preguntas.length);c.ui.results=c.ui.scores.map(x=>x>=1);c.ui.xp=(yo.xpCasos||[])[i]||0;
+      if(c.ui.scores.length>=c.preguntas.length){current=c;c.ui.step=c.preguntas.length-1;cTab='eval';cerrar(true);finishCase();openCase();return}
+      c.ui.step=c.ui.scores.length;
     }
     current=c;cTab='exp';cerrar(true);openCase();hud();
   }
-  function textoSiguiente(){
-    if(!juego())return'Ver partida';
-    return yo.hechos>=P.n?'Ver ranking final':`Siguiente caso de la partida (${yo.hechos+1}/${P.n})`;
-  }
-  function siguiente(){
-    if(!juego()||yo.hechos>=P.n||P.estado!=='jugando'){closeCase();abrir();return}
-    abrirCaso();
-  }
+  function textoSiguiente(){if(!juego())return'Ver clase';return yo.hechos>=P.n?(tarea()?'Ver mi calificación':'Ver ranking'):`Siguiente caso (${yo.hechos+1}/${P.n})`}
+  function siguiente(){if(!puedeJugar()){closeCase();abrir();return}abrirCaso()}
 
-  /* ---------- suscripciones ---------- */
-  function suscribir(code){
-    if(unsubP)unsubP();if(unsubJ)unsubJ();
-    unsubP=DB.doc(`partidas/${code}`).onSnapshot(s=>{
-      if(!s.exists){P=null;render();barra();return}
-      const antes=P&&P.estado;P={...s.data(),code};
-      if(antes&&antes!==P.estado){
-        if(P.estado==='jugando')toast(antes==='pausada'?'La partida continúa':`¡Inició la partida «${P.nombre}»!`,'xp');
-        if(P.estado==='jugando'&&antes==='pausada'&&current&&current.partida&&!current.done&&current.ui.t0)current.ui.t0[current.ui.step]=Date.now();
-        if(P.estado==='terminada'){toast('La partida terminó · mira el ranking final','xp');abrir()}
+  /* ---------- traer datos; el ritmo depende de quién mira y qué pasa ---------- */
+  let leyendoRed=false;
+  async function traer(){
+    if(!P||leyendoRed)return;leyendoRed=true;const id=P.id;
+    try{const d=await api(`actividad/${id}`);if(!P||P.id!==id)return;
+      desfase=d.ahora-Date.now();const antes=P.estado;P=d.a;host=d.host;res=d.res;faltan=d.faltan||[];
+      if(antes!==P.estado&&!tarea()){
+        if(P.estado==='jugando')toast(antes==='pausada'?'La partida continúa':`¡Inició «${P.nombre}»!`,'xp');
+        if(P.estado==='jugando'&&antes==='pausada'&&current&&current.partida&&!current.done)current.ui.t0[current.ui.step]=Date.now();
+        if(P.estado==='terminada'){if(juego())await enviar();toast('La partida terminó','xp');abrir()}
       }
+      if(host&&!tarea()&&P.estado==='jugando'&&res.length&&!faltan.length&&res.every(r=>r.fin))await cambiar('terminada',true);
       pausaOverlay();render();barra();
-    },e=>console.error(e));
-    unsubJ=DB.collection('jugadores').where('partida','==',code).onSnapshot(async q=>{
-      jug=q.docs.map(d=>({id:d.id,...d.data()}));
-      const mio=jug.find(j=>j.id===UID);
-      if(mio&&yo&&yo.partida===code){yo.xp=Math.max(yo.xp||0,mio.xp||0)}
-      try{nombres=await USER.profiles(jug.map(j=>j.id))}catch(e){}
-      autoCerrar();render();barra();
-    },e=>console.error(e));
+    }catch(e){if(!e.red){toast(e.message);salir()}}finally{leyendoRed=false}
   }
-  /* El anfitrión cierra la partida cuando todos terminaron */
-  function autoCerrar(){
-    if(!esHost()||!P||P.estado==='lobby'||P.estado==='terminada'||!jug.length)return;
-    if(jug.every(j=>j.fin))terminar(true);
+  function ritmo(){
+    if(document.hidden)return 0;
+    if(P&&!tarea()&&P.estado!=='terminada')return host?5000:P.estado==='jugando'?15000:4000;
+    if(!P&&vista==='inicio'&&!$('#party').hidden&&Cuenta.grupos().length)return 10000;
+    return 0;
   }
-  const ordenar=l=>l.slice().sort((a,b)=>(b.xp||0)-(a.xp||0)||(b.aciertos||0)-(a.aciertos||0)||(b.hechos||0)-(a.hechos||0)||(a.finTs||9e15)-(b.finTs||9e15));
+  function latir(ms){clearTimeout(reloj);const r=ms===0?1:ritmo();if(!r)return;reloj=setTimeout(async()=>{if(P){if(ritmo()||ms===0)await traer()}else if(ritmo())await listar(true);latir()},r)}
+  async function listar(){if(!Cuenta.yo())return;try{acts=(await api('actividades')).lista}catch(e){acts=acts||[];if(!e.red)toast(e.message)}if(!P)render();barra()}
 
-  /* ---------- acciones ---------- */
-  async function crear(form){
-    const n=+form.n,dif=form.dif,salas=form.salas;
-    if(!salas.length){toast('Elige al menos un área');return}
-    let code=codigo();
-    for(let k=0;k<4;k++){const s=await DB.doc(`partidas/${code}`).get();if(!s.exists)break;code=codigo()}
-    const p={host:UID,nombre:(form.nombre||'Partida').slice(0,40),n,salas,dif,seed:(Math.random()*2**31)>>>0,estado:'lobby',creada:Date.now(),inicio:0,fin:0,final:null};
-    try{await DB.doc(`partidas/${code}`).set(p)}catch(e){toast('No se pudo crear: '+sinPermiso());return}
-    lsSet(code);
-    if(form.juega)await unirse(code,true);else{yo=null;suscribir(code)}
-    vista='sala';render();
+  async function ver(id){
+    const x=(acts||[]).find(a=>a.id===id);
+    if(x&&!x.mia){
+      let r=null;const fuera=x.estado==='terminada';
+      if(!fuera||x.yo)r=(await api(`actividad/${id}/entrar`,{})).r;
+      P=x;host=false;yo=r;
+      if(r){if(current&&current.partida&&current.partida.code!==id)current=null;
+        try{const l=JSON.parse(localStorage.getItem(LSK())||'null');if(l&&((l.hechos||0)>(r.hechos||0)||(l.resp||0)>(r.resp||0))){yo={...r,...l};if(!fuera)escribir(50)}}catch(e){}
+        if(!fuera)try{localStorage.setItem('gn-act',id)}catch(e){}}
+    }else{P=x||{id};host=true;yo=null}
+    res=[];vista='act';abierto=null;await traer();latir();
   }
-  async function unirse(code,silencio){
-    code=String(code||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
-    if(code.length!==6){toast('El código tiene 6 caracteres');return}
-    const s=await DB.doc(`partidas/${code}`).get();
-    if(!s.exists){toast('No existe una partida con ese código');return}
-    const p=s.data();
-    const prev=await DB.doc(`jugadores/${UID}`).get();
-    if(prev.exists&&prev.data().partida===code)yo=prev.data();
-    else if(p.estado==='terminada'){yo=null}
-    else yo={partida:code,xp:0,xpCasos:[],hechos:0,caso:0,paso:0,sc:[],aciertos:0,resp:0,aciertosBase:0,respBase:0,fase:'',hist:{},leyendo:false,lastActiveAt:Date.now(),fin:false,finTs:0,unido:Date.now()};
-    lsSet(code);P={...p,code};
-    if(yo&&!(prev.exists&&prev.data().partida===code)){
-      // Si tenías un caso de otra partida abierto, se descarta
-      if(current&&current.partida&&current.partida.code!==code)current=null;
-      try{await DB.doc(`jugadores/${UID}`).set({...yo,ts:Date.now()})}catch(e){toast('No se pudo unir: '+sinPermiso());yo=null;return}
-    }
-    suscribir(code);vista='sala';
-    if(!silencio)toast(p.estado==='terminada'?'Esa partida ya terminó · ves su ranking':`Te uniste a «${p.nombre}»`,'xp');
-    render();hud();
+  async function cambiar(estado,auto){
+    if(estado==='terminada'&&!auto&&!confirm(tarea()?'¿Cerrar la tarea ahora? Ya nadie podrá contestar.':'¿Terminar la partida para todos?'))return;
+    await api(`actividad/${P.id}/estado`,{estado});P.estado=estado;if(!auto)await traer();latir();
   }
-  async function iniciar(){if(!esHost())return;try{await DB.doc(`partidas/${P.code}`).update({estado:'jugando',inicio:P.inicio||Date.now()})}catch(e){toast('No se pudo iniciar')}}
-  async function pausar(){if(!esHost())return;try{await DB.doc(`partidas/${P.code}`).update({estado:P.estado==='pausada'?'jugando':'pausada'})}catch(e){toast('No se pudo cambiar la pausa')}}
-  /* Pantalla de pausa para los alumnos (el anfitrión sigue viendo su panel) */
-  function pausaOverlay(){const o=$('#pausaOv');if(!o)return;const on=!!(P&&P.estado==='pausada'&&juego()&&!esHost());o.hidden=!on;if(on)keys.clear()}
-  /* Actividad: se registra con la interacción real del alumno (no con un reloj);
-     a lo más una escritura cada 25 s. Inactivo = más de 60 s sin interacción. */
-  let ultimoLatido=0;
-  function latido(){if(!juego()||!P||P.estado==='terminada'||yo.fin)return;const t=Date.now();if(t-ultimoLatido<25000)return;ultimoLatido=t;yo.lastActiveAt=t;escribir()}
-  function leyendo(on){if(!juego())return;yo.leyendo=!!on;yo.lastActiveAt=Date.now();escribir()}
-  async function terminar(auto){
-    if(!esHost())return;
-    if(!auto&&typeof confirm==='function'&&!confirm('¿Terminar la partida para todos? Se mostrará el ranking final.'))return;
-    const final=ordenar(jug).map(j=>({id:j.id,xp:j.xp||0,hechos:j.hechos||0,aciertos:j.aciertos||0,resp:j.resp||0}));
-    try{await DB.doc(`partidas/${P.code}`).update({estado:'terminada',fin:Date.now(),final})}catch(e){toast('No se pudo terminar')}
-  }
-  function salir(){
-    if(unsubP)unsubP();if(unsubJ)unsubJ();unsubP=unsubJ=null;
-    if(current&&current.partida&&!current.done)current=null;
-    P=null;yo=null;jug=[];lsSet(null);vista='inicio';render();hud();
-  }
+  function salir(){if(juego()&&tE){clearTimeout(tE);enviar()}if(current&&current.partida&&!current.done)current=null;P=null;yo=null;res=[];host=false;vista='inicio';try{localStorage.removeItem('gn-act')}catch(e){}pausaOverlay();render();hud();listar();latir()}
+  function pausaOverlay(){const o=$('#pausaOv'),v=!!(P&&!tarea()&&P.estado==='pausada'&&juego());o.hidden=!v;if(v)keys.clear()}
+  let ult=0;
+  function latido(){if(!juego()||tarea()||P.estado!=='jugando'||yo.fin)return;const t=Date.now();if(t-ult<60000)return;ult=t;escribir()}
+  function leyendo(v){if(!juego())return;yo.leyendo=!!v;if(!tarea())escribir()}
 
-  /* ---------- UI ---------- */
+  /* ---------- barra superior ---------- */
   function barra(){
     const b=$('#partyBar');if(!b)return;
-    if(!P){b.hidden=true;return}
-    b.hidden=false;
-    const est=P.estado==='lobby'?'Sala de espera':P.estado==='jugando'?'En juego':P.estado==='pausada'?'En pausa':'Terminada';
-    const pos=ordenar(jug).findIndex(j=>j.id===UID);
-    const mio=juego()?`Caso ${Math.min(yo.hechos+1,P.n)}/${P.n} · ${fmt(yo.xp||0)} XP${pos>=0?` · ${pos+1}.º de ${jug.length}`:''}`:`${jug.length} jugador${jug.length===1?'':'es'}`;
-    const puede=juego()&&P.estado==='jugando'&&yo.hechos<P.n;
-    b.innerHTML=`<span class="pill area">${esc(P.code)}</span><b>${esc(P.nombre)}</b><span class="psub">${est} · ${mio}</span>
-      <span class="sp"></span>${puede?`<button class="btn primary" data-pa="jugar">${current&&current.partida&&!current.done?'Continuar caso':'Jugar caso '+(yo.hechos+1)}</button>`:''}<button class="btn" data-pa="ver">Ranking</button>`;
+    const n=(acts||[]).filter(a=>!a.mia&&a.estado!=='terminada'&&!(a.yo&&a.yo.fin)).length;
+    $('#btnParty').innerHTML=`Clase${n&&!P?` <i class="globo">${n}</i>`:''}`;
+    if(!P||!P.nombre||(P.estado==='terminada'&&!juego())){b.hidden=true;return}
+    b.hidden=false;const est={lobby:'Sala de espera',jugando:tarea()?`Cierra ${cuando(P.limite)}`:'En juego',pausada:'En pausa',terminada:'Terminada'}[P.estado];
+    b.innerHTML=`<span class="pill area">${tarea()?'Tarea':'En vivo'}</span><b>${esc(P.nombre)}</b><span class="psub">${est} · ${juego()?`Caso ${Math.min(yo.hechos+1,P.n)}/${P.n}`:`${res.length} alumno${res.length===1?'':'s'}`}</span><span class="sp"></span>${puedeJugar()?`<button class="btn primary" data-pa="jugar">${current&&current.partida&&!current.done?'Continuar caso':'Jugar caso '+(yo.hechos+1)}</button>`:''}<button class="btn" data-pa="ver">Ver</button>`;
   }
-  const filaRank=(j,i,n)=>{
-    const nm=(nombres[j.id]&&nombres[j.id].name)||'Compañero';
-    const prec=j.resp?Math.round((j.aciertos||0)/j.resp*100):0;/* aciertos = suma de puntajes parciales */
-    return`<li class="${j.id===UID?'yo':''} ${i<3?'top'+(i+1):''}"><span class="pos">${i+1}</span><span class="nm" data-id="${esc(j.id)}">${esc(nm)}${j.id===UID?' (tú)':''}</span><b>${fmt(j.xp||0)} XP</b><em>${j.hechos||0}/${n} casos · ${prec} % de aciertos${j.fin?' · terminó':''}</em></li>`;
-  };
-  function podio(lista,n){
-    const t=lista.slice(0,3);if(!t.length)return'';
-    const orden=[1,0,2].filter(i=>t[i]);
-    return`<div class="podio">${orden.map(i=>{const j=t[i],nm=(nombres[j.id]&&nombres[j.id].name)||'Compañero';
-      return`<div class="pd p${i+1}"><span class="med">${i+1}</span><b>${esc(nm)}${j.id===UID?' (tú)':''}</b><em>${fmt(j.xp||0)} XP</em><i></i></div>`}).join('')}</div>`;
-  }
+
+  /* ---------- pantallas ---------- */
+  const on=(id,f)=>{const el=$('#'+id);if(el)el.onclick=async()=>{if(el.disabled)return;el.disabled=true;try{await f()}catch(e){toast(e.message)}finally{el.disabled=false}}};
   function render(){
     const b=$('#partyBody');if(!b||$('#party').hidden)return;
-    if(!DB||!UID){
-      b.innerHTML=WEB()?`<p class="note" style="margin:0">Conectando con el servidor de partidas… si no carga, revisa tu conexión a internet.</p>`:`<p class="note" style="margin:0">La partida privada funciona cuando abres el juego desde claude.ai con tu sesión iniciada. Cada alumno necesita cuenta de claude.ai y acceso de <b>Colaborador</b> a la página (Compartir → invitar).</p>`;return}
-    if(vista==='sala'&&P){renderSala(b);return}
+    if(!Cuenta.yo()){b.innerHTML='<p class="note" style="margin:0">Aquí están las partidas en vivo y las tareas de tu clase. Entra con Google y activa el código que te dio tu profesor.</p><div><button class="btn primary" id="pIr">Entrar a mi cuenta</button></div>';on('pIr',()=>{cerrar(true);Cuenta.abrir()});return}
+    if(!Cuenta.esProfe()&&!Cuenta.grupos().length){b.innerHTML='<p class="note" style="margin:0">Todavía no estás en ningún grupo. Pide a tu profesor su código y actívalo en “Mi cuenta”. ¿Eres profesor? Con tu plan puedes invitar a 25 alumnos.</p><div><button class="btn primary" id="pIr">Ir a mi cuenta</button></div>';on('pIr',()=>{cerrar(true);Cuenta.abrir()});return}
+    if(vista==='nueva'){if(!$('#nNom'))renderNueva(b);return}
+    if(vista==='act'&&P){renderAct(b);return}
     renderInicio(b);
   }
+  function tarjeta(a){
+    const t=a.tipo==='tarea',fin=a.estado==='terminada';
+    const sub=`${a.n} caso${a.n===1?'':'s'} · ${NIVEL_N[a.dif]}${t?` · ${fin?'cerró':'cierra'} ${cuando(fin&&a.fin&&a.fin<a.limite?a.fin:a.limite)}`:fin?` · ${cuando(a.fin||a.creada)}`:''}`;
+    const der=a.mia?`${a.hechos} alumno${a.hechos===1?'':'s'}`:a.yo?(a.yo.fin||fin?`<b class="cal ${calC(a.yo.cal)}">${cal(a.yo.cal)}</b>`:`${a.yo.hechos}/${a.n}`):fin?'Sin entregar':'Nueva';
+    return`<button class="acto" data-v="${a.id}"><span class="pill ${fin?'':'area'}">${t?'Tarea':fin?'Partida':'En vivo'}</span><span class="an"><b>${esc(a.nombre)}</b><em>${sub}</em></span><span class="ad">${der}</span></button>`}
   function renderInicio(b){
-    const dif=b.dataset.dif||'basico';
-    const salas=salasDisp(dif);
-    b.innerHTML=`${WEB()?`<section class="card" style="margin-bottom:12px"><label class="field"><span>Tu nombre o apodo · así te verán en el ranking</span><input id="pYo" maxlength="30" autocomplete="nickname" placeholder="Ej. Vic C." value="${esc(b.dataset.yo||USER.nombre()||'')}"></label></section>`:''}<div class="grid2">
-      <section class="card"><h3 class="sec">Crear partida</h3>
-        <label class="field"><span>Nombre de la partida</span><input id="pNom" maxlength="40" placeholder="Ej. Clínica II · grupo B" value="${esc(b.dataset.nom||'')}"></label>
-        <div class="fields" style="margin-top:10px">
-          <label class="field"><span>Casos clínicos</span><select id="pN">${NCASOS.map(x=>`<option ${x===+(b.dataset.n||5)?'selected':''}>${x}</option>`).join('')}</select></label>
-          <label class="field"><span>Dificultad</span><select id="pDif">${NIVELES.map(x=>`<option value="${x}" ${x===dif?'selected':''}>${NIVEL_N[x]}</option>`).join('')}</select></label>
-        </div>
-        <h3 class="sec" style="margin-top:12px">Áreas</h3>
-        <div class="salasSel">${salas.map(z=>`<label class="tema"><input type="checkbox" value="${z.area}" checked><span><i class="dot" style="background:${z.col}"></i> ${esc(z.name)}</span></label>`).join('')}</div>
-        <label class="tema" style="margin-top:8px"><input type="checkbox" id="pJuega" checked><span>Yo también juego (desmárcalo si sólo moderas)</span></label>
-        <button class="btn primary" id="pCrear" style="margin-top:12px">Crear y obtener código</button>
-      </section>
-      <section class="card"><h3 class="sec">Unirme con código</h3>
-        <label class="field"><span>Código de 6 caracteres</span><input id="pCod" maxlength="6" autocomplete="off" placeholder="K7Q2MX" style="text-transform:uppercase;letter-spacing:.2em"></label>
-        <button class="btn primary" id="pUnir" style="margin-top:12px">Unirme</button>
-        ${lsGet()?`<p class="ref">Última partida: <b>${esc(lsGet())}</b> · <button class="btn ghost" id="pVolver">Volver a ella</button></p>`:''}
-        <p class="ref">Todos reciben los mismos pacientes y preguntas en el mismo orden. Gana quien acumule más XP: las pistas restan 50 % y el plan SMAE suma 60 XP extra. El XP también cuenta para tu nivel personal.</p>
-      </section></div>`;
-    $('#pDif').onchange=e=>{b.dataset.dif=e.target.value;b.dataset.nom=$('#pNom').value;b.dataset.n=$('#pN').value;if($('#pYo'))b.dataset.yo=$('#pYo').value;renderInicio(b)};
-    $('#pCrear').onclick=async e=>{e.target.disabled=true;
-      if(!(await asegurarNombre())){e.target.disabled=false;return}
-      await crear({nombre:$('#pNom').value.trim(),n:$('#pN').value,dif:$('#pDif').value,juega:$('#pJuega').checked,salas:[...b.querySelectorAll('.salasSel input:checked')].map(x=>x.value)});
-      e.target.disabled=false};
-    const unir=async c=>{if(await asegurarNombre())unirse(c)};
-    $('#pUnir').onclick=()=>unir($('#pCod').value);
-    $('#pCod').onkeydown=e=>{if(e.key==='Enter')unir(e.target.value)};
-    const v=$('#pVolver');if(v)v.onclick=()=>unir(lsGet());
+    const prof=Cuenta.esProfe();
+    if(!acts){b.innerHTML='<p class="note" style="margin:0">Cargando tu clase…</p>';return}
+    const ab=acts.filter(a=>a.estado!=='terminada'&&!(a.yo&&a.yo.fin)),hi=acts.filter(a=>!ab.includes(a));
+    b.innerHTML=`${prof?`<div class="rowbtn"><button class="btn primary" id="nP">Partida en vivo</button><button class="btn primary" id="nT">Dejar tarea</button></div>`:''}
+      <section><h3 class="sec">${prof?'Abiertas':'Por hacer'}</h3>${ab.length?ab.map(tarjeta).join(''):`<p class="ref">${prof?'Nada abierto. Crea una partida para jugar en clase o deja una tarea para la casa.':'No tienes pendientes. Cuando tu profesor abra algo, aparecerá aquí.'}</p>`}</section>
+      <section><h3 class="sec">${prof?'Historial':'Terminadas'}</h3>${hi.length?hi.map(tarjeta).join(''):'<p class="ref">Aquí quedará guardado cada resultado.</p>'}
+      ${prof&&acts.some(a=>a.mia)?'<button class="btn" id="nCsv" style="margin-top:10px">Descargar calificaciones del grupo (Excel)</button>':''}</section>`;
+    on('nP',()=>{vista='nueva';tipoN='partida';render()});on('nT',()=>{vista='nueva';tipoN='tarea';render()});on('nCsv',csvGrupo);
+    b.querySelectorAll('[data-v]').forEach(x=>x.onclick=async()=>{x.disabled=true;try{await ver(x.dataset.v)}catch(e){toast(e.message);listar()}x.disabled=false});
   }
-  /* ---------- Panel en vivo del profesor ---------- */
-  const INACT=60000;
-  const activo=j=>j.fin||Date.now()-(j.lastActiveAt||j.ts||0)<INACT;
-  function panelProfe(){
-    const n=jug.length;if(!n)return'';
-    const conect=jug.filter(j=>!j.fin&&activo(j)).length,inact=jug.filter(j=>!activo(j)).length;
-    const xpProm=Math.round(jug.reduce((s,j)=>s+(j.xp||0),0)/n);
-    const ac=jug.reduce((s,j)=>s+(j.aciertos||0),0),rs=jug.reduce((s,j)=>s+(j.resp||0),0);
-    const prec=rs?Math.round(ac/rs*100):0;
-    // Puntos críticos: % de error promedio por etapa del PAN (un 89 % de puntaje cuenta como 11 % de error)
-    const porE={};jug.forEach(j=>Object.values(j.hist||{}).forEach(arr=>arr.forEach(([e,sc])=>{const t=porE[e]=porE[e]||{n:0,err:0};t.n++;t.err+=1-sc})));
-    const crit=ETAPAS.filter(([k])=>porE[k]).map(([k,nm])=>{const p=Math.round(porE[k].err/porE[k].n*100);return`<div class="barra"><span>${k} · ${nm}</span><div class="bar"><i class="${p>=40?'bad':p>=20?'mid':'ok'}" style="width:${Math.max(3,p)}%"></i></div><b>${p} %</b><em>${porE[k].n} respuesta${porE[k].n===1?'':'s'}</em></div>`}).join('');
-    const filas=ordenar(jug).map((j,i)=>{
-      const nm=esc((nombres[j.id]&&nombres[j.id].name)||'Alumno');
-      const h=(j.hist||{})[j.fin?j.hechos-1:j.caso]||[];
-      const chips=h.map(([e,sc])=>`<span class="chip-e ${sc>=1?'ok':sc>0?'mid':'bad'}" title="${e}: ${Math.round(sc*100)} %">${e}</span>`).join('')+(!j.fin&&j.fase&&j.fase!=='fin'?`<span class="chip-e cur" title="En curso">${j.fase}</span>`:'');
-      const pr=j.resp?Math.round((j.aciertos||0)/j.resp*100):0;
-      const est=j.fin?'<span class="pill">Terminó</span>':!activo(j)?'<span class="pill sev">Inactivo</span>':j.leyendo?'<span class="pill area">Leyendo retro</span>':'';
-      return`<tr><td class="v">${i+1}</td><td>${nm}${j.id===UID?' (tú)':''} ${est}</td><td class="v">${Math.min((j.hechos||0)+(j.fin?0:1),P.n)}/${P.n}</td><td><div class="chips-e">${chips||'<span class="ref">—</span>'}</div></td><td class="v">${fmt(j.xp||0)}</td><td class="v">${pr} %</td></tr>`}).join('');
-    return`<section class="profe"><h3 class="sec">Panel del profesor · en vivo</h3>
-      <div class="kpis"><div><span>Conectados</span><b>${conect}/${n}</b></div><div><span>XP promedio</span><b>${fmt(xpProm)}</b></div><div><span>Precisión del grupo</span><b>${prec} %</b></div><div><span>Inactivos &gt;1 min</span><b class="${inact?'warn':''}">${inact}</b></div></div>
-      <div class="tblwrap"><table class="labs profeT"><thead><tr><th>#</th><th>Alumno</th><th>Caso</th><th>Fase del PAN (caso actual)</th><th>XP</th><th>Precisión</th></tr></thead><tbody>${filas}</tbody></table></div>
-      <p class="ref">Chips: verde = acertó · ámbar = parcial · rojo = falló · contorno = fase en curso.</p>
-      ${crit?`<h3 class="sec" style="margin-top:12px">Puntos críticos del grupo</h3>${crit}<p class="ref">% de error promedio por etapa · ámbar ≥20 %, rojo ≥40 %: buen momento para detener la clase y explicar.</p>`:''}</section>`;
+  const local=t=>{const d=new Date(t);d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,16)};
+  function renderNueva(b,dif='basico',v={}){
+    const t=tipoN==='tarea',lim=new Date(Date.now()+7*864e5);lim.setHours(23,59,0,0);
+    b.innerHTML=`<section class="card"><h3 class="sec">${t?'Nueva tarea':'Nueva partida en vivo'}</h3><p class="ref" style="margin:0 0 10px">${t?'Cada alumno la resuelve a su hora, antes de la fecha límite. Un solo intento; si se salen, continúan donde iban.':'Todos juegan al mismo tiempo y tú ves el avance en vivo.'}</p>
+      <label class="field"><span>Nombre</span><input id="nNom" maxlength="50" placeholder="${t?'Ej. Tarea 3 · Nefrología':'Ej. Repaso parcial 2'}" value="${esc(v.nom||'')}"></label>
+      <div class="fields" style="margin-top:10px"><label class="field"><span>Casos clínicos</span><select id="nN">${NCASOS.map(x=>`<option ${x===+(v.n||3)?'selected':''}>${x}</option>`).join('')}</select></label>
+      <label class="field"><span>Dificultad</span><select id="nDif">${NIVELES.map(x=>`<option value="${x}" ${x===dif?'selected':''}>${NIVEL_N[x]}</option>`).join('')}</select></label></div>
+      ${t?`<label class="field" style="margin-top:10px"><span>Fecha límite</span><input id="nLim" type="datetime-local" min="${local(Date.now()+6e5)}" value="${v.lim||local(lim)}"></label>`:''}
+      <h3 class="sec" style="margin-top:14px">Áreas</h3><div class="rowbtn" style="margin-bottom:6px"><button class="btn ghost" id="nTod">Todas</button><button class="btn ghost" id="nNin">Ninguna</button></div>
+      <div class="salasSel">${salasDisp(dif).map(z=>`<label class="tema"><input type="checkbox" value="${z.area}" ${!v.salas||v.salas.includes(z.area)?'checked':''}><span><i class="dot" style="background:${z.col}"></i> ${esc(z.name)}</span></label>`).join('')}</div>
+      <p class="ref">Calcula unos 5 a 8 minutos por caso.</p>
+      <div class="rowbtn" style="margin-top:12px"><button class="btn primary" id="nOk">${t?'Dejar tarea':'Abrir sala'}</button><button class="btn ghost" id="nNo">Cancelar</button></div></section>`;
+    const sel=()=>[...b.querySelectorAll('.salasSel input:checked')].map(x=>x.value),pon=x=>b.querySelectorAll('.salasSel input').forEach(i=>i.checked=x);
+    $('#nDif').onchange=e=>renderNueva(b,e.target.value,{nom:$('#nNom').value,n:$('#nN').value,lim:t&&$('#nLim').value});
+    on('nTod',()=>pon(true));on('nNin',()=>pon(false));on('nNo',()=>{vista='inicio';render()});
+    on('nOk',async()=>{const d={tipo:tipoN,nombre:$('#nNom').value,n:+$('#nN').value,dif:$('#nDif').value,salas:sel()};if(t)d.limite=new Date($('#nLim').value).getTime();
+      const r=await api('actividades',d);b.innerHTML='';await listar();await ver(r.id);if(t)toast('Tarea lista. Tus alumnos ya la ven en “Clase”.','xp')});
   }
-  function renderSala(b){
-    const lista=ordenar(P.estado==='terminada'&&P.final?P.final:jug);
-    const conf=`${P.n} casos · ${NIVEL_N[P.dif]} · ${P.salas.map(nombreSala).join(', ')}`;
-    let acc='';
-    if(P.estado==='lobby')acc=esHost()?`<button class="btn primary" id="pIni" ${jug.length?'':'disabled'}>Iniciar partida (${jug.length} jugador${jug.length===1?'':'es'})</button>`:`<p class="note" style="margin:0">Esperando a que el anfitrión inicie la partida…</p>`;
-    else if(P.estado==='jugando'||P.estado==='pausada'){
-      if(P.estado==='pausada'&&!esHost())acc='<p class="note" style="margin:0">⏸ El profesor pausó la partida.</p>';
-      else if(juego())acc=yo.hechos<P.n?`<button class="btn primary" id="pJugar">${current&&current.partida&&!current.done?'Continuar caso':`Jugar caso ${yo.hechos+1} de ${P.n}`}</button>`:`<p class="note" style="margin:0">Terminaste tus ${P.n} casos. Espera a que terminen los demás o a que el anfitrión cierre la partida.</p>`;
-      if(esHost())acc+=` <button class="btn" id="pPausa">${P.estado==='pausada'?'▶ Reanudar':'⏸ Pausar'}</button> <button class="btn danger" id="pFin">Terminar partida</button>`;
+
+  const prec=j=>j.resp?Math.round((j.aciertos||0)/j.resp*100):0;
+  const ordenar=l=>l.slice().sort((a,b)=>(b.xp||0)-(a.xp||0)||(b.aciertos||0)-(a.aciertos||0)||(a.finTs||9e15)-(b.finTs||9e15));
+  const INACT=120000,activo=j=>j.fin||ahora()-(j.lastActiveAt||0)<INACT;
+  function critico(){
+    const porE={};res.forEach(j=>Object.values(j.hist||{}).forEach(a=>a.forEach(([e,sc])=>{const t=porE[e]=porE[e]||{n:0,err:0};t.n++;t.err+=1-sc})));
+    const h=ETAPAS.filter(([k])=>porE[k]).map(([k,nm])=>{const p=Math.round(porE[k].err/porE[k].n*100);return`<div class="barra"><span>${k} · ${nm}</span><div class="bar"><i class="${p>=40?'bad':p>=20?'mid':'ok'}" style="width:${Math.max(3,p)}%"></i></div><b>${p} %</b><em>${porE[k].n} respuesta${porE[k].n===1?'':'s'}</em></div>`}).join('');
+    return h?`<section><h3 class="sec">Dónde falla el grupo</h3>${h}<p class="ref">% de error promedio por etapa · ámbar ≥20 %, rojo ≥40 %: buen momento para detenerte y explicar.</p></section>`:'';
+  }
+  function panelVivo(){
+    if(!res.length)return'';const n=res.length,ac=res.reduce((s,j)=>s+(j.aciertos||0),0),rs=res.reduce((s,j)=>s+(j.resp||0),0),ina=res.filter(j=>!activo(j)).length;
+    return`<section class="profe"><h3 class="sec">Panel del profesor · en vivo</h3><div class="kpis"><div><span>Jugando</span><b>${res.filter(j=>!j.fin&&activo(j)).length}/${n}</b></div><div><span>Terminaron</span><b>${res.filter(j=>j.fin).length}</b></div><div><span>Precisión</span><b>${rs?Math.round(ac/rs*100):0} %</b></div><div><span>Inactivos &gt;2 min</span><b class="${ina?'warn':''}">${ina}</b></div></div>
+      <div class="tblwrap"><table class="labs profeT"><thead><tr><th>#</th><th>Alumno</th><th>Caso</th><th>Fase</th><th>XP</th><th>Precisión</th></tr></thead><tbody>${ordenar(res).map((j,i)=>{const h=(j.hist||{})[j.fin?P.n-1:j.caso]||[];
+        return`<tr><td class="v">${i+1}</td><td>${esc(j.nombre)} ${j.fin?'<span class="pill">Terminó</span>':!activo(j)?'<span class="pill sev">Inactivo</span>':j.leyendo?'<span class="pill area">Leyendo retro</span>':''}</td><td class="v">${Math.min((j.hechos||0)+(j.fin?0:1),P.n)}/${P.n}</td><td><div class="chips-e">${h.map(x=>chip(x)).join('')}${!j.fin&&j.fase?`<span class="chip-e cur" title="En curso">${esc(j.fase)}</span>`:''}</div></td><td class="v">${fmt(j.xp||0)}</td><td class="v">${prec(j)} %</td></tr>`}).join('')}</tbody></table></div>
+      <p class="ref">Verde = acertó · ámbar = parcial · rojo = falló · contorno = fase en curso.</p></section>${critico()}`;
+  }
+  const chip=([e,sc,et])=>`<span class="chip-e ${sc>=1?'ok':sc>0?'mid':'bad'}" title="${esc(et||e)}: ${Math.round(sc*100)} %">${esc(e)}</span>`;
+  function casosDe(j){const seq=secuencia(P);return seq.map((a,i)=>{const h=(j.hist||{})[i];return`<div class="caso"><b>Caso ${i+1} · ${esc(nombreSala(a))}</b>${h&&h.length?h.map(([e,sc,et])=>`<div class="cq"><span>${esc(e)} · ${esc(et||'')}</span><b class="${sc>=1?'ok':sc>0?'mid':'bad'}">${Math.round(sc*100)} %</b></div>`).join('')+(h.length<(j.np||{})[i]?`<p class="ref">Faltaron ${(j.np||{})[i]-h.length} preguntas (valen 0).</p>`:''):'<p class="ref">Sin contestar (vale 0).</p>'}</div>`}).join('')}
+  function tablaCal(){
+    const l=res.slice().sort((a,b)=>a.nombre.localeCompare(b.nombre,'es')),pr=l.length?l.reduce((s,j)=>s+(j.cal||0),0)/l.length:0;
+    return`<section><h3 class="sec">Calificaciones</h3><div class="kpis"><div><span>Entraron</span><b>${l.length}/${l.length+faltan.length}</b></div><div><span>Terminaron</span><b>${l.filter(j=>j.fin).length}</b></div><div><span>Promedio</span><b>${cal(pr)}</b></div></div>
+      ${l.map(j=>`<details class="err" data-u="${esc(j.uid)}" ${abierto===j.uid?'open':''}><summary><b class="cal ${calC(j.cal)}">${cal(j.cal)}</b> <b>${esc(j.nombre)}</b> <span class="psub">${j.fin?'Terminó':`${j.hechos}/${P.n} casos`} · ${esc(j.email||'')}</span></summary>${casosDe(j)}</details>`).join('')||'<p class="ref">Nadie ha entrado todavía.</p>'}
+      ${faltan.length?`<p class="ref" style="margin-top:8px"><b>No han entrado:</b> ${faltan.map(f=>esc(f.nombre)).join(', ')}.</p>`:''}
+      <button class="btn primary" id="pCsv" style="margin-top:10px">Descargar calificaciones (Excel)</button><p class="ref">Calificación de 0 a 10: promedio de los casos. Lo que no se contesta vale 0.</p></section>`;
+  }
+  function renderAct(b){
+    if(!P.nombre){b.innerHTML='<p class="note" style="margin:0">Cargando…</p>';return}
+    const t=tarea(),fin=P.estado==='terminada',arriba=b.scrollTop;
+    const cab=`<section><button class="btn ghost" id="pVolver">← Clase</button><h3 class="ptitle" style="margin:8px 0 2px">${esc(P.nombre)}</h3><p class="psub" style="margin:0">${t?'Tarea':'Partida en vivo'} · ${P.n} caso${P.n===1?'':'s'} · ${NIVEL_N[P.dif]} · ${P.salas.length>=8?'Todas las áreas':P.salas.map(a=>esc(nombreSala(a))).join(', ')}${t?`<br>${fin?'Cerrada':'Cierra'} · ${cuando(P.limite)}`:''}</p></section>`;
+    let c='';
+    if(host){
+      const acc=[];
+      if(!t&&P.estado==='lobby')acc.push(`<button class="btn primary" id="pIni" ${res.length?'':'disabled'}>Iniciar (${res.length} alumno${res.length===1?'':'s'})</button>`,'<button class="btn ghost" id="pFin">Cancelar partida</button>');
+      if(!t&&(P.estado==='jugando'||P.estado==='pausada'))acc.push(`<button class="btn" id="pPausa">${P.estado==='pausada'?'▶ Reanudar':'⏸ Pausar'}</button>`,'<button class="btn danger" id="pFin">Terminar partida</button>');
+      if(t)acc.push('<button class="btn" id="pAct">Actualizar</button>',`<button class="btn" id="pLim">${fin?'Reabrir con nueva fecha':'Cambiar fecha'}</button>`,fin?'':'<button class="btn ghost" id="pFin">Cerrar ahora</button>');
+      if(fin)acc.push('<button class="btn ghost" id="pDel">Borrar</button>');
+      c=`<div class="rowbtn">${acc.join('')}</div><div id="pBox"></div>`;
+      if(!t&&P.estado==='lobby')c+=`<section><h3 class="sec">En la sala · ${res.length}</h3>${res.length?`<p style="margin:0">${res.map(r=>esc(r.nombre)).join(' · ')}</p>`:'<p class="ref">Pide a tus alumnos que abran “Clase” y toquen esta partida.</p>'}${faltan.length?`<p class="ref">Faltan: ${faltan.map(f=>esc(f.nombre)).join(', ')}</p>`:''}</section>`;
+      else c+=t||fin?tablaCal()+critico():panelVivo()||'<p class="ref">Sin alumnos.</p>';
+    }else{
+      if(!yo)c='<p class="note" style="margin:0">No entregaste esta actividad.</p>';
+      else if(yo.hechos>=P.n||fin)c=`<section class="calG"><span>Tu calificación</span><b class="${calC(yo.cal)}">${cal(yo.cal)}</b><em>${Math.min(yo.hechos,P.n)}/${P.n} casos · ${prec(yo)} % de precisión · ${fmt(yo.xp||0)} XP</em></section><section><h3 class="sec">Detalle</h3>${casosDe(yo)}</section>`;
+      else if(puedeJugar())c=`<div><button class="btn primary" id="pJugar">${yo.resp||yo.hechos?`Continuar · caso ${yo.hechos+1} de ${P.n}`:`Empezar · ${P.n} caso${P.n===1?'':'s'}`}</button>${t?'<p class="ref" style="margin-top:8px">Un solo intento. Si te sales, sigues donde ibas.</p>':''}</div>`;
+      else c=`<p class="note" style="margin:0">${P.estado==='pausada'?'⏸ Tu profesor pausó la partida.':'Ya estás dentro. Espera a que tu profesor inicie.'}</p>`;
+      if(!t&&P.estado!=='lobby'&&res.length)c+=`<section><h3 class="sec">${fin?'Ranking final':'Ranking en vivo'}</h3><ol class="rank">${ordenar(res).map((j,i)=>`<li class="${j.uid===Cuenta.yo().uid?'yo':''} ${i<3?'top'+(i+1):''}"><span class="pos">${i+1}</span><span class="nm">${esc(j.nombre)}${j.uid===Cuenta.yo().uid?' (tú)':''}</span><b>${fmt(j.xp||0)} XP</b><em>${j.hechos||0}/${P.n} casos${j.fin?' · terminó':''}</em></li>`).join('')}</ol></section>`;
     }
-    b.innerHTML=`<section><div class="codigo"><span>Código</span><b>${esc(P.code)}</b><button class="btn ghost" id="pCopiar">Copiar</button></div>
-        <p class="psub" style="margin:6px 0 0">${esc(P.nombre)} · ${esc(conf)}${esHost()?' · eres el anfitrión':''}</p></section>
-      ${P.estado==='terminada'?`<section><h3 class="sec">Ranking final</h3>${podio(lista,P.n)}</section>`:''}
-      <div class="rowbtn">${acc}</div>
-      ${esHost()&&P.estado!=='lobby'?panelProfe():''}
-      <section><h3 class="sec">${P.estado==='terminada'?'Posiciones':P.estado==='lobby'?'Jugadores en la sala':'Ranking en vivo'}</h3>
-        ${lista.length?`<ol class="rank">${lista.map((j,i)=>filaRank(j,i,P.n)).join('')}</ol>`:'<p class="ref">Aún no hay jugadores. Comparte el código.</p>'}</section>
-      <div class="rowbtn"><button class="btn ghost" id="pSalir">${P.estado==='terminada'?'Cerrar partida':'Salir de la partida'}</button></div>`;
-    const on=(id,f)=>{const el=$('#'+id);if(el)el.onclick=f};
-    on('pIni',iniciar);on('pFin',()=>terminar(false));on('pJugar',abrirCaso);on('pPausa',pausar);
-    on('pCopiar',()=>{try{navigator.clipboard.writeText(P.code);toast('Código copiado')}catch(e){}});
-    on('pSalir',()=>{if(P.estado!=='terminada'&&juego()&&!confirm('Si sales, tu avance queda guardado y puedes volver con el mismo código. ¿Salir?'))return;salir()});
+    if($('#pBox')&&$('#pBox').dataset.uso==='1')return;       // no interrumpir un formulario abierto
+    b.innerHTML=cab+c;b.scrollTop=arriba;
+    b.querySelectorAll('details[data-u]').forEach(d=>d.ontoggle=()=>{if(d.open)abierto=d.dataset.u;else if(abierto===d.dataset.u)abierto=null});
+    on('pVolver',salir);on('pJugar',abrirCaso);on('pIni',()=>cambiar('jugando'));on('pPausa',()=>cambiar(P.estado==='pausada'?'jugando':'pausada'));on('pFin',()=>cambiar('terminada'));on('pAct',traer);on('pCsv',csvUna);
+    on('pDel',async()=>{if(!confirm('¿Borrar esta actividad y sus calificaciones? No se puede deshacer.'))return;await api(`actividad/${P.id}/borrar`,{});salir()});
+    on('pLim',()=>{const x=$('#pBox');x.dataset.uso='1';const d=new Date(Math.max(P.limite,Date.now()+864e5));x.innerHTML=`<label class="field"><span>Nueva fecha límite</span><input id="pNl" type="datetime-local" min="${local(Date.now()+6e5)}" value="${local(d)}"></label><div class="rowbtn" style="margin-top:8px"><button class="btn primary" id="pNlOk">Guardar</button><button class="btn ghost" id="pNlNo">Cancelar</button></div>`;
+      on('pNlOk',async()=>{await api(`actividad/${P.id}/limite`,{limite:new Date($('#pNl').value).getTime()});x.dataset.uso='';await traer();toast('Fecha guardada')});on('pNlNo',()=>{x.dataset.uso='';render()})});
   }
-  function abrir(){$('#party').hidden=false;if(P)vista='sala';render();syncPause()}
+
+  /* ---------- descarga para Excel (CSV con acentos correctos) ---------- */
+  const celda=v=>{let t=String(v??'');if(/^[=+\-@\t]/.test(t)&&!/^-?\d+(\.\d+)?$/.test(t))t="'"+t;return/[",\n]/.test(t)?`"${t.replace(/"/g,'""')}"`:t};
+  async function bajar(nombre,filas){
+    const txt='﻿'+filas.map(f=>f.map(celda).join(',')).join('\r\n'),arch=nombre.normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^A-Za-z0-9 _-]/g,'').trim().replace(/\s+/g,'_').slice(0,60)+'.csv';
+    const f=new File([txt],arch,{type:'text/csv'});
+    if(matchMedia('(pointer:coarse)').matches&&navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]});return}catch(e){if(e.name==='AbortError')return}}
+    const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=arch;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+  }
+  const fdia=t=>t?new Date(t).toLocaleString('sv-SE').slice(0,16):'';
+  async function csvUna(){
+    const l=res.slice().sort((a,b)=>a.nombre.localeCompare(b.nombre,'es')),seq=secuencia(P);
+    const porC=(j,i)=>{const h=(j.hist||{})[i];return h?cal(h.reduce((s,x)=>s+x[1],0)/j.np[i]*10):'0.0'};
+    await bajar('Calificaciones '+P.nombre,[['Alumno','Correo','Calificación','Casos terminados','Precisión %','Estado','Terminó',...seq.map((a,i)=>`Caso ${i+1} ${nombreSala(a)}`)],
+      ...l.map(j=>[j.nombre,j.email,cal(j.cal),`${j.hechos} de ${P.n}`,prec(j),j.fin?'Terminó':'Incompleto',fdia(j.finTs),...seq.map((_,i)=>porC(j,i))]),
+      ...faltan.map(f=>[f.nombre,f.email,'0.0',`0 de ${P.n}`,0,'No entró','',...seq.map(()=>'0.0')])]);
+  }
+  async function csvGrupo(){
+    const mias=acts.filter(a=>a.mia&&a.estado!=='lobby').reverse();if(!mias.length){toast('Aún no hay actividades con resultados');return}
+    const ds=await Promise.all(mias.map(a=>api(`actividad/${a.id}`))),al={};
+    ds.forEach((d,i)=>{d.res.forEach(r=>{(al[r.uid]=al[r.uid]||{n:r.nombre,e:r.email,c:{}}).c[i]=r.cal});(d.faltan||[]).forEach(f=>al[f.uid]=al[f.uid]||{n:f.nombre,e:f.email,c:{}})});
+    await bajar('Calificaciones del grupo',[['Alumno','Correo',...mias.map(a=>a.nombre),'Promedio'],...Object.values(al).sort((a,b)=>a.n.localeCompare(b.n,'es')).map(x=>[x.n,x.e,...mias.map((_,i)=>cal(x.c[i])),cal(mias.reduce((s,_,i)=>s+(x.c[i]||0),0)/mias.length)])]);
+  }
+
+  function abrir(){$('#party').hidden=false;if(P)vista='act';else if(vista==='act')vista='inicio';render();syncPause();if(!P)listar();else if(P.tipo)traer();latir()}
   function cerrar(silencio){$('#party').hidden=true;syncPause();if(!silencio)onZone(lastZone)}
-
-  /* ---------- arranque (cuando la nube está lista) ---------- */
-  let iniciado=false;
+  /* Al entrar: carga mis pendientes y retoma la partida en vivo si la había */
   async function init(){
-    const code=lsGet();if(iniciado||!code||!DB||!UID)return;iniciado=true;
-    try{const s=await DB.doc(`partidas/${code}`).get();if(!s.exists){lsSet(null);return}
-      const prev=await DB.doc(`jugadores/${UID}`).get();
-      P={...s.data(),code};yo=prev.exists&&prev.data().partida===code?prev.data():null;
-      if(!yo&&P.host!==UID&&P.estado!=='terminada'){P=null;return}
-      suscribir(code);vista='sala';barra();
-    }catch(e){console.error(e)}
+    if(!Cuenta.esProfe()&&!Cuenta.grupos().length)return;await listar();
+    let id=null;try{id=localStorage.getItem('gn-act')}catch(e){}
+    const v=(acts||[]).find(a=>a.id===id&&a.estado!=='terminada'&&!(a.yo&&a.yo.fin))||(acts||[]).find(a=>a.mia&&a.tipo==='partida'&&a.estado!=='terminada');
+    if(v){try{await ver(v.id)}catch(e){}}
   }
-
-  setInterval(()=>{if(esHost()&&P&&P.estado!=='lobby'&&!$('#party').hidden)render()},15000);
   ['pointerdown','keydown','input'].forEach(ev=>addEventListener(ev,latido,{passive:true,capture:true}));
-  // Si la nube ya estaba lista antes de cargar este archivo (modo página pública), arrancar ya
-  setTimeout(()=>{if(DB&&UID)init()},0);
-  $('#btnParty').addEventListener('click',abrir);
-  $('#partyClose').addEventListener('click',()=>cerrar());
+  $('#btnParty').addEventListener('click',abrir);$('#partyClose').addEventListener('click',()=>cerrar());
   $('#partyBar').addEventListener('click',e=>{const b=e.target.closest('[data-pa]');if(!b)return;if(b.dataset.pa==='jugar')abrirCaso();else abrir()});
-  return{init,sync,finCaso,leyendo,siguiente,textoSiguiente,barra,abrir,cerrar,_caso:casoPartida,_seq:secuencia,
-    /* sólo para pruebas */ _crear:crear,_unirse:unirse,_iniciar:iniciar,_estado:()=>({P,yo,jug})};
+  return{init,sync,finCaso,leyendo,siguiente,textoSiguiente,barra,abrir,cerrar,salir,_caso:casoPartida,_seq:secuencia,_estado:()=>({P,yo,res,acts})};
 })();

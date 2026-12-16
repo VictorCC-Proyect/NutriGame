@@ -20,32 +20,27 @@ const state={xp:0,casos:0,aciertos:0,respondidas:0,planes:0,demo:{},vistos:[],te
 function aplicar(s){if(!s||typeof s!=='object')return;Object.assign(state,s);state.cfg=Object.assign({},CFG0,s.cfg||{});['temasSt','qs'].forEach(k=>state[k]=state[k]||{});state.errores=state.errores||[];state.vistos=state.vistos||[]}
 function load(){try{const s=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');if(s)aplicar(s);
   else{const v1=JSON.parse(localStorage.getItem('guardia-nutricia-v1')||'null');if(v1){state.xp=v1.xp||0;state.casos=v1.casos||0}}}catch(e){}}
-function save(){state.ts=Date.now();try{localStorage.setItem(SAVE_KEY,JSON.stringify(state))}catch(e){}programarNube()}
+function save(){state.ts=Date.now();guardarLocal();if(typeof Cuenta!=='undefined')Cuenta.progreso()}
 
-/* Nube: progreso privado por usuario y ranking opcional (capabilities db + user) */
-let DB=null,USER=null,UID=null,nubeT=null;
-async function iniciarNube(){
-  try{if(!window.claude||!window.claude.use)return;
-    [DB,USER]=await Promise.all([window.claude.use('db'),window.claude.use('user')]);
-    if(!DB||!USER)return;UID=await USER.id();if(!UID)return;
-    const snap=await DB.doc(`data/users/${UID}/progreso`).get();
-    if(snap.exists){const r=snap.data();if(r&&r.s&&(r.s.ts||0)>(state.ts||0)){aplicar(r.s);try{localStorage.setItem(SAVE_KEY,JSON.stringify(state))}catch(e){}hud();toast('Progreso sincronizado desde tu cuenta')}}
-    else programarNube();
-    $('#nubeTxt').textContent=DB.modo==='web'?'Progreso guardado en este navegador · partidas y ranking en línea':'Progreso guardado en tu cuenta';
-    if(typeof Partida!=='undefined')Partida.init();
-  }catch(e){DB=null}
+/* Progreso por cuenta: cada usuario tiene su copia local; la nube la lleva cuenta.js */
+let claveP=SAVE_KEY;
+function guardarLocal(){try{localStorage.setItem(claveP,JSON.stringify(state))}catch(e){}}
+function usarProgresoDe(uid){
+  const k=SAVE_KEY+':'+uid;let s=null;try{s=JSON.parse(localStorage.getItem(k)||'null')}catch(e){}
+  claveP=k;
+  if(s)aplicar(s);                                    // ya había jugado aquí con esta cuenta
+  else if(state.respondidas){guardarLocal();try{localStorage.removeItem(SAVE_KEY)}catch(e){}}   // adopta lo jugado sin cuenta
 }
-function programarNube(){if(!DB||!UID)return;clearTimeout(nubeT);nubeT=setTimeout(async()=>{
-  try{await DB.doc(`data/users/${UID}/progreso`).set({s:state});
-    const r=DB.doc(`ranking/${UID}`);
-    if(state.cfg.ranking)await r.set({xp:state.xp,casos:state.casos,prec:state.respondidas?Math.round(state.aciertos/state.respondidas*100):0,nivel:levelOf(state.xp),ts:Date.now()});
-  }catch(e){}},1500)}
+function olvidarProgresoDe(uid){try{localStorage.removeItem(SAVE_KEY+':'+uid)}catch(e){}}
 const xpFor=L=>75*(L-1)*L;
 const levelOf=xp=>{let L=1;while(xp>=xpFor(L+1))L++;return L};
 const temaOn=(sala,t)=>state.cfg.temas[sala+'/'+t]!==false;
 const temasActivos=sala=>(SALAS[sala]?SALAS[sala].temas:[]).filter(t=>temaOn(sala,t.id)&&rank(t.min)<=rank(state.cfg.dif));
-const roomOpen=z=>!!(z&&z.area&&(z.area==='uci'?state.cfg.dif==='avanzado':temasActivos(z.area).length>0));
-function lockReason(z){if(!z||!z.area)return'';if(z.area==='uci')return'UCI · sólo en dificultad Avanzado';return`${z.name} · activa temas en Ajustes`}
+/* Sala gratis para todos; las demás, con plan (el servidor decide si las entrega) */
+const SALA_GRATIS='ncg';
+const conPlan=a=>a===SALA_GRATIS||(typeof Cuenta!=='undefined'&&Cuenta.todo());
+const roomOpen=z=>!!(z&&z.area&&conPlan(z.area)&&(z.area==='uci'?state.cfg.dif==='avanzado':temasActivos(z.area).length>0));
+function lockReason(z){if(!z||!z.area)return'';if(!conPlan(z.area))return`🔒 ${z.name} · ver cómo abrirla`;if(z.area==='uci')return'UCI · sólo en dificultad Avanzado';return`${z.name} · activa temas en Ajustes`}
 /* Precisión suavizada (Laplace) para el repaso espaciado */
 const precision=st=>st?(st.ok+1)/(st.n+2):0.5;
 
@@ -140,7 +135,7 @@ function newCase(area){
 }
 
 /* ---------- 5. HUD y navegación ---------- */
-function toast(msg,cls=''){const el=document.createElement('div');el.className='toast '+cls;el.textContent=msg;$('#toasts').appendChild(el);setTimeout(()=>el.remove(),2600)}
+function toast(msg,cls=''){const el=document.createElement('div');el.className='toast '+cls;el.textContent=msg;const T=$('#toasts');T.appendChild(el);while(T.children.length>2)T.firstChild.remove();setTimeout(()=>el.remove(),2600)}
 function hud(){
   const L=levelOf(state.xp),a=xpFor(L),b=xpFor(L+1);
   $('#lvl').textContent='NV '+L;$('#xpfill').style.width=Math.min(100,(state.xp-a)/(b-a)*100)+'%';$('#xptxt').textContent=`${fmt(state.xp)} / ${fmt(b)} XP`;
@@ -156,7 +151,7 @@ function onZone(z){
   const act=$('#act');
   if(z&&z.area){act.hidden=false;
     if(roomOpen(z)){act.disabled=false;act.textContent=current&&!current.done&&current.area===z.area?'Continuar con el paciente':`Atender paciente · ${z.name}`}
-    else{act.disabled=true;act.textContent=lockReason(z)}}
+    else{act.disabled=conPlan(z.area);act.textContent=lockReason(z)}}
   else act.hidden=true;
 }
 $('#chips').addEventListener('click',e=>{const b=e.target.closest('[data-go]');if(!b)return;const z=ZONES.find(q=>q.id===b.dataset.go);player.path=findPath(Math.floor(player.x/TS),Math.floor(player.y/TS),z.door[0],z.door[1]);$('#stage').scrollIntoView({block:'nearest',behavior:'smooth'})});
@@ -174,10 +169,10 @@ addEventListener('blur',()=>keys.clear());
 
 /* ---------- 6. Expediente ---------- */
 let current=null,cTab='exp';
-const sheets=['#caseSheet','#tablet','#fb','#cfg','#prog','#party'];
+const sheets=['#caseSheet','#tablet','#fb','#cfg','#prog','#party','#cta','#hola'];
 function syncPause(){paused=sheets.some(s=>!$(s).hidden);if(paused)keys.clear()}
-$('#act').addEventListener('click',()=>{const z=lastZone;if(!z||!roomOpen(z))return;
-  if(current&&current.partida&&!current.done){toast('Termina primero el caso de la partida');openCase();return}if(!(current&&!current.done&&current.area===z.area)){current=newCase(z.area);cTab='exp'}if(!current){toast('No se pudo generar un caso; revisa el temario.');return}openCase();hud()});
+$('#act').addEventListener('click',()=>{const z=lastZone;if(z&&z.area&&!conPlan(z.area)){Cuenta.abrir();return}if(!z||!roomOpen(z))return;
+  if(current&&current.partida&&!current.done){toast('Termina primero el caso de tu clase');openCase();return}if(!(current&&!current.done&&current.area===z.area)){current=newCase(z.area);cTab='exp'}if(!current){toast('No se pudo generar un caso; revisa el temario.');return}openCase();hud()});
 $('#btnExp').addEventListener('click',()=>{if(current)openCase()});
 function openCase(){$('#caseSheet').hidden=false;renderCase();syncPause()}
 function closeCase(){$('#caseSheet').hidden=true;syncPause();onZone(lastZone)}
@@ -192,7 +187,7 @@ function tablaRecordatorio(r){
 }
 function renderCase(){
   const c=current,p=c.paciente;
-  $('#cPills').innerHTML=`<span class="pill area">${c.areaName}</span><span class="pill">${c.sub}</span>${c.severe?'<span class="pill sev">Severo</span>':''}${c.isDemo?'<span class="pill">Caso demostrativo</span>':''}${c.partida?`<span class="pill area">Partida · caso ${c.partida.i+1}/${c.partida.n}</span>`:''}`;
+  $('#cPills').innerHTML=`<span class="pill area">${c.areaName}</span><span class="pill">${c.sub}</span>${c.severe?'<span class="pill sev">Severo</span>':''}${c.isDemo?'<span class="pill">Caso demostrativo</span>':''}${c.partida?`<span class="pill area">${c.partida.t} · caso ${c.partida.i+1}/${c.partida.n}</span>`:''}`;
   $('#cTitle').textContent=p.nombre;
   $('#cSub').textContent=`${p.sexo==='M'?'Masculino':'Femenino'} · ${edadTxt(p.edad)} · ${p.ocup} · ${p.exp}`;
   document.querySelectorAll('#cTabs .tab').forEach(t=>t.setAttribute('aria-selected',String(t.dataset.t===cTab)));
@@ -208,6 +203,7 @@ function renderCase(){
       return`<tr class="${f==='L'?'lo':f?'ab':''}"><td>${it.n}</td><td class="v">${it.txt!==undefined?it.txt:it.v.toFixed(it.dec)+(it.u?' <span class="u">'+it.u+'</span>':'')}</td><td class="r">${refOf(it)}</td><td>${f?`<span class="flag ${f}">${f==='H'?'↑ ALTO':f==='L'?'↓ BAJO':'ANORMAL'}</span>`:''}</td></tr>`}).join('')}</tbody></table></div></section>`).join('')+`<div><button class="btn primary" data-t="eval">Ir a evaluación →</button></div>`;
   }else renderEval(body);
   body.querySelectorAll('[data-t]').forEach(b=>b.addEventListener('click',()=>{cTab=b.dataset.t;renderCase();body.scrollTop=0}));
+  if(typeof Guia!=='undefined')Guia.paso();
 }
 
 /* ---------- 7. Evaluación ----------
@@ -286,6 +282,7 @@ const ltPesoQ=(area,tema,id)=>{const e=(state.lt||{})[`${area}/${tema}/${id}`];r
 const ltPesoTema=(area,tema)=>{const pre=`${area}/${tema}/`;let s=0;for(const[k,e]of Object.entries(state.lt||{}))if(k.startsWith(pre)&&ltVence(e))s+=6-e.caja;return 1+s};
 
 function registrar_(score,q,tuya,por){
+  if(current.guia)return;
   const c=current,kT=c.area+'/'+c.tema,ok=score>=1;
   const t=state.temasSt[kT]=state.temasSt[kT]||{n:0,ok:0};t.n++;t.ok+=score;
   const s=state.qs[q.id]=state.qs[q.id]||{n:0,ok:0};s.n++;s.ok+=score;
@@ -294,13 +291,13 @@ function registrar_(score,q,tuya,por){
 }
 function award(score,q,tuya,por){
   const c=current,u=c.ui;u.answered=true;u.scores=u.scores||[];
-  u.scores[u.step]=score;u.results[u.step]=score>=1;state.respondidas++;
+  u.scores[u.step]=score;u.results[u.step]=score>=1;if(!c.guia)state.respondidas++;
   registrar_(score,q,tuya,por);
   const base=XP_NIVEL[q.nivel]*(u.pista[u.step]?0.5:1);
   const seg=Math.max(0,(Date.now()-(u.t0&&u.t0[u.step]||Date.now()))/1000);
   const bono=score>=1&&!u.pista[u.step]?Math.round(XP_NIVEL[q.nivel]*0.5*Math.max(0,1-seg/tPar(q))):0;
   const x=Math.round(base*score)+bono;
-  state.aciertos+=score;
+  if(!c.guia)state.aciertos+=score;
   if(x>0){gainXp(x);toast(`+${x} XP${score<1?` · ${Math.round(score*100)} %`:' · correcto'}${bono?` · ⏱ +${bono} (${Math.round(seg)} s)`:''}`,'xp')}
   save();if(c.partida)Partida.sync();
 }
@@ -379,8 +376,9 @@ function finishCase(){
   const c=current,u=c.ui;c.done=true;
   const tot=(u.scores||[]).reduce((a,b)=>a+(b||0),0),perf=u.results.filter(Boolean).length===c.preguntas.length;
   const bonus=20+(perf?20:0);
-  gainXp(bonus);toast(`Evaluación cerrada · +${bonus} XP`,'xp');state.casos++;if(c.isDemo)state.demo[c.area]=true;save();hud();
+  gainXp(bonus);toast(`Evaluación cerrada · +${bonus} XP`,'xp');if(!c.guia)state.casos++;if(c.isDemo)state.demo[c.area]=true;save();hud();
   if(c.partida)Partida.finCaso();
+  if(c.guia)Guia.fin();
 }
 function gainXp(n){const b=levelOf(state.xp);state.xp+=n;if(current)current.ui.xp+=n;const a=levelOf(state.xp);if(a>b)setTimeout(()=>toast(`¡Nivel ${a}!`,'xp'),400);hud();save();if(current&&current.partida&&current.done)Partida.sync()}
 function openFeedback(o){
@@ -415,11 +413,13 @@ function renderCfg(){
   $('#cfgBody').innerHTML=`${!state.cfg.visto?'<p class="note" style="margin:0">Elige tu nivel y marca sólo los temas que ya viste en la carrera. Puedes cambiarlos cuando quieras.</p>':''}
     <section><h3 class="sec">Dificultad</h3><div class="difs">${NIVELES.map(n=>`<label class="dif ${n===d?'on':''}"><input type="radio" name="dif" value="${n}" ${n===d?'checked':''}><b>${NIVEL_N[n]}</b><span>${DIF_DESC[n]}</span></label>`).join('')}</div></section>
     <section><h3 class="sec">Tablet</h3><label class="tema"><input type="checkbox" id="cfgExam" ${state.cfg.tabletExamen?'checked':''}><span>Modo examen: durante la evaluación la tablet sólo muestra fórmulas y tablas, sin calcular ni cargar datos</span></label></section>
-    <section><h3 class="sec">Temario por sala</h3><div class="temario">${Object.keys(SALAS).filter(s=>s!=='uci').map(s=>`<fieldset><legend>${SALAS[s].nombre}</legend>${SALAS[s].temas.map(t=>{const bloq=rank(t.min)>rank(d);
-      return`<label class="tema ${bloq?'bloq':''}"><input type="checkbox" data-tema="${s}/${t.id}" ${temaOn(s,t.id)?'checked':''} ${bloq?'disabled':''}><span>${t.n}</span>${bloq?`<em>desde ${NIVEL_N[t.min]}</em>`:''}</label>`}).join('')}</fieldset>`).join('')}</div></section>
-    <section><h3 class="sec">Progreso</h3><p class="ref" id="nubeTxt2">${UID?'Tu progreso se guarda en tu cuenta y se sincroniza entre dispositivos.':'Tu progreso se guarda en este navegador.'}</p><div id="resetBox"><button class="btn ghost" id="resetBtn">Reiniciar XP, estadísticas y libreta</button></div></section>`;
+    <section><h3 class="sec">Temario por sala</h3><div class="temario">${Object.keys(SALAS).filter(s=>s!=='uci'&&conPlan(s)).map(s=>`<fieldset><legend>${SALAS[s].nombre}</legend>${SALAS[s].temas.map(t=>{const bloq=rank(t.min)>rank(d);
+      return`<label class="tema ${bloq?'bloq':''}"><input type="checkbox" data-tema="${s}/${t.id}" ${temaOn(s,t.id)?'checked':''} ${bloq?'disabled':''}><span>${t.n}</span>${bloq?`<em>desde ${NIVEL_N[t.min]}</em>`:''}</label>`}).join('')}</fieldset>`).join('')}</div>${Cuenta.todo()?'':'<p class="ref" style="margin-top:8px">Las otras 8 salas (incluida UCI) se abren con el plan de estudiante o profesor. Toca “Mi cuenta” o “Entrar”.</p>'}</section>
+    <section><h3 class="sec">Ayuda</h3><button class="btn ghost" id="cfgGuia">Repetir el caso guiado</button></section>
+    <section><h3 class="sec">Progreso</h3><p class="ref" id="nubeTxt2">${Cuenta.yo()?'Tu progreso se guarda en tu cuenta: ábrelo en cualquier dispositivo entrando con el mismo Google.':'Tu progreso se guarda sólo en este navegador. Entra con Google para no perderlo.'}</p><div id="resetBox"><button class="btn ghost" id="resetBtn">Reiniciar XP, estadísticas y libreta</button></div></section>`;
   $('#cfgBody').querySelectorAll('input[name=dif]').forEach(r=>r.onchange=()=>{state.cfg.dif=r.value;save();renderCfg();hud();onZone(lastZone)});
   $('#cfgBody').querySelectorAll('[data-tema]').forEach(c=>c.onchange=()=>{state.cfg.temas[c.dataset.tema]=c.checked;save();hud();onZone(lastZone)});
+  $('#cfgGuia').onclick=()=>{closeCfg();Guia.empezar()};
   $('#cfgExam').onchange=e=>{state.cfg.tabletExamen=e.target.checked;save()};
   $('#resetBtn').onclick=()=>{$('#resetBox').innerHTML='<span class="psub">¿Seguro? Se borran XP, casos, estadísticas y libreta.</span> <button class="btn danger" id="resetYes">Sí, reiniciar</button> <button class="btn ghost" id="resetNo">Cancelar</button>';
     $('#resetYes').onclick=()=>{Object.assign(state,{xp:0,casos:0,aciertos:0,respondidas:0,planes:0,demo:{},vistos:[],temasSt:{},qs:{},errores:[]});save();hud();renderCfg();toast('Progreso reiniciado')};$('#resetNo').onclick=renderCfg};
@@ -447,16 +447,13 @@ async function renderProg(){
       <p class="qtxt">${e.enunciado}</p><div class="chosen">${e.tuya}</div><p>${e.por}</p><div class="ideal">${e.correcta}</div><p class="ref">${e.ideal}</p></details>`).join('')
       :'<p class="note" style="margin:0">Tu libreta está vacía. Cada error se guarda aquí con su explicación para que lo repases.</p>');
   }else{
-    if(!DB||!UID){b.innerHTML='<p class="note" style="margin:0">El ranking funciona cuando abres el juego desde claude.ai con tu sesión iniciada. Comparte la página con tus compañeros como <b>Colaborador</b> para que también puedan aparecer.</p>';return}
-    b.innerHTML=`<label class="tema"><input type="checkbox" id="rkOn" ${state.cfg.ranking?'checked':''}><span>Aparecer en el ranking del grupo (se comparten tu XP, casos y precisión)</span></label><div id="rkList"><p class="ref">Cargando…</p></div>`;
-    $('#rkOn').onchange=async e=>{
-      if(e.target.checked&&USER.pideNombre&&!USER.nombre()){const n=prompt('Tu nombre o apodo para el ranking');if(!n||!n.trim()){e.target.checked=false;return}try{await USER.setNombre(n)}catch(x){toast('No se pudo guardar tu nombre');e.target.checked=false;return}}
-      state.cfg.ranking=e.target.checked;save();if(!e.target.checked){try{await DB.doc(`ranking/${UID}`).delete()}catch(x){}}setTimeout(renderProg,1800)};
-    try{const q=await DB.collection('ranking').orderBy('xp','desc').limit(30).get();
-      const ids=q.docs.map(d=>d.id);let ps={};try{ps=await USER.profiles(ids)}catch(x){}
-      $('#rkList').innerHTML=q.empty?'<p class="ref">Nadie se ha unido todavía.</p>':`<ol class="rank">${q.docs.map((d,i)=>{const r=d.data(),nm=(ps[d.id]&&ps[d.id].name)||'Compañero';return`<li class="${d.id===UID?'yo':''}"><span class="pos">${i+1}</span><span class="nm"></span><b>${fmt(r.xp||0)} XP</b><em>NV ${r.nivel||1} · ${r.casos||0} casos · ${r.prec||0} %</em></li>`}).join('')}</ol>`;
-      $('#rkList').querySelectorAll('.nm').forEach((el,i)=>{const id=q.docs[i].id;el.textContent=((ps[id]&&ps[id].name)||'Compañero')+(id===UID?' (tú)':'')});
-    }catch(e){$('#rkList').innerHTML='<p class="ref">No se pudo cargar el ranking. '+(DB.modo==='web'?'Revisa tu conexión a internet.':'Para escribir en él necesitas acceso de Colaborador a la página.')+'</p>'}
+    const yo=Cuenta.yo();
+    if(!yo){b.innerHTML='<p class="note" style="margin:0">Entra con Google para aparecer en el ranking y ver a los demás.</p><div><button class="btn primary" id="rkIr">Entrar</button></div>';$('#rkIr').onclick=()=>{$('#prog').hidden=true;Cuenta.abrir()};return}
+    b.innerHTML=`<label class="tema"><input type="checkbox" id="rkOn" ${state.cfg.ranking?'checked':''}><span>Aparecer en el ranking general (todos verán tu nombre, XP, casos y precisión)</span></label><div id="rkList"><p class="ref">Cargando…</p></div>`;
+    $('#rkOn').onchange=async e=>{state.cfg.ranking=e.target.checked;save();try{if(e.target.checked)await Cuenta.subir();else await Cuenta.api('ranking',{on:false})}catch(x){toast(x.message)}renderProg()};
+    try{const l=(await Cuenta.api('ranking')).lista,E=Cuenta.esc;if(pTab!=='rank'&&!$('#rkList'))return;
+      $('#rkList').innerHTML=l.length?`<ol class="rank">${l.map((r,i)=>`<li class="${r.yo?'yo':''}"><span class="pos">${i+1}</span><span class="nm">${E(r.nombre)}${r.yo?' (tú)':''}</span><b>${fmt(r.xp||0)} XP</b><em>NV ${r.nivel||1} · ${r.casos||0} casos · ${r.prec||0} %</em></li>`).join('')}</ol>`:'<p class="ref">Nadie se ha unido todavía.</p>';
+    }catch(e){if($('#rkList'))$('#rkList').innerHTML='<p class="ref">No se pudo cargar el ranking. Revisa tu conexión.</p>'}
   }
 }
 function porEtapa(){
@@ -549,10 +546,9 @@ $('#tFill').addEventListener('click',()=>{if(!current||enExamen())return;const p
   renderTablet();toast('Datos básicos del paciente cargados')});
 function openTablet(){$('#tablet').hidden=false;renderTablet();syncPause()}
 $('#btnTab').addEventListener('click',openTablet);$('#tClose').addEventListener('click',()=>{$('#tablet').hidden=true;syncPause()});
-function closeTop(){if(!$('#fb').hidden){$('#fb').hidden=true;if(current&&current.partida)Partida.leyendo(false)}else if(!$('#tablet').hidden)$('#tablet').hidden=true;else if(!$('#prog').hidden)$('#prog').hidden=true;else if(!$('#party').hidden){Partida.cerrar();return}else if(!$('#cfg').hidden){closeCfg();return}else if(!$('#caseSheet').hidden){closeCase();return}syncPause()}
+function closeTop(){if(!$('#fb').hidden){$('#fb').hidden=true;if(current&&current.partida)Partida.leyendo(false)}else if(!$('#tablet').hidden)$('#tablet').hidden=true;else if(!$('#prog').hidden)$('#prog').hidden=true;else if(!$('#party').hidden){Partida.cerrar();return}else if(!$('#cta').hidden){Cuenta.cerrar();return}else if(!$('#cfg').hidden){closeCfg();return}else if(!$('#caseSheet').hidden){closeCase();return}syncPause()}
 
 /* ---------- 12. Arranque ---------- */
 load();addEventListener('resize',resize);resize();hud();onZone(zoneAt(14,7));
-if(!state.cfg.visto)openCfg();
 requestAnimationFrame(loop);
-iniciarNube();
+/* cuenta.js arranca la sesión y guia.js la bienvenida (último script de la página) */
