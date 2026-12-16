@@ -12,6 +12,8 @@ const ALT_PED={
   pantallas:{p:'Inactividad física',e:'más de 4 horas diarias frente a pantallas',s:'sin actividad física fuera de la escuela',por:'El expediente no documenta ese tiempo de pantallas ni falta total de actividad.'}
 };
 const CAT_E=['Delgadez','Peso normal','Sobrepeso','Obesidad'];
+/* Cintura/talla plausible por diagnóstico (≥0.50 = riesgo): la cintura se deriva de la talla para que sea coherente con el IMC */
+const ICT={'Delgadez':[0.38,0.41],'Peso normal':[0.41,0.46],'Sobrepeso':[0.48,0.53],'Obesidad':[0.54,0.61]};
 const ANEM_I=['Sin anemia','Anemia leve','Anemia moderada','Anemia grave'];
 
 function aguaPregunta(peso,orden,nivel){
@@ -75,7 +77,7 @@ function buildEscolar(g){
     motivo:`La madre consulta porque ${cat===CAT_E[0]?'"come muy poco y está muy delgado"':cat===CAT_E[1]?'quiere saber si su peso es adecuado':'"ha subido mucho de peso en el último año"'}.`,
     antecedentes:[['Perinatales',`Peso al nacer ${r1(g.rnd(2.8,3.9),1)} kg; lactancia materna ${g.int(1,12)} meses`],['Familiares',g.pick(['Madre con obesidad; padre con DM2','Padres con sobrepeso','Sin antecedentes relevantes'])],['Actividad',`${g.int(1,5)} h/d frente a pantallas; educación física 2 veces/semana`]],
     signos:[['Presión arterial',`${g.int(96,116)}/${g.int(58,74)} mmHg`],['Acantosis nigricans',cat===CAT_E[3]?'Cuello':'Ausente'],['Tanner',edad>=11?g.pick(['II','III']):'I']],
-    antropo:[['Peso',`${peso} kg`],['Talla',`${r1(talla*100,1)} cm`],['IMC/edad (OMS)',`Z ${z>0?'+':''}${z}`],['Talla/edad (OMS)',`Z ${tallaZ>0?'+':''}${tallaZ}`],['Cintura',`${Math.round(g.rnd(cat===CAT_E[3]?72:55,cat===CAT_E[3]?92:68))} cm`]],
+    antropo:[['Peso',`${peso} kg`],['Talla',`${r1(talla*100,1)} cm`],['IMC/edad (OMS)',`Z ${z>0?'+':''}${z}`],['Talla/edad (OMS)',`Z ${tallaZ>0?'+':''}${tallaZ}`],['Cintura',`${Math.round(tallaCm*g.rnd(...ICT[cat]))} cm`]],
     dieta:{texto:`Desayuno: ${g.pick(['cereal con leche','pan dulce y leche con chocolate','nada antes de la escuela'])}. Recreo: torta y producto de la tiendita. Comida: sopa, guisado, tortillas. Cena: quesadillas o pan. Etiquetas de lo que consumió ayer: ${it.map(i=>`${i[0]} — ${i[1]} g de azúcar`).join('; ')}.`,est:'Consumo de verdura bajo; agua natural <2 vasos/d.'},
     labs:[{grupo:'Química sanguínea',items:[lab('Glucosa en ayuno',g.int(78,cat===CAT_E[3]?104:94),'mg/dL',70,99,0),lab('Insulina',r1(g.rnd(cat===CAT_E[3]?14:4,cat===CAT_E[3]?28:12),1),'µU/mL',2.6,24.9),lab('ALT',g.int(14,cat===CAT_E[3]?48:28),'U/L',7,30,0)]},
       {grupo:'Perfil lipídico',items:[lab('Colesterol total',g.int(140,cat===CAT_E[3]?205:175),'mg/dL',null,170,0),lab('Triglicéridos',g.int(60,cat===CAT_E[3]?170:95),'mg/dL',null,100,0),lab('HDL',g.int(cat===CAT_E[3]?36:46,cat===CAT_E[3]?46:62),'mg/dL',45,null,0)]},

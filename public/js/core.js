@@ -24,6 +24,8 @@ function makeRng(seed){
   };
 }
 const r1=(x,d=1)=>Math.round(x*10**d)/10**d;
+/* Cintura de adulto coherente con su IMC (relación lineal aproximada, ±4 cm) */
+const cinturaAd=(g,sexo,imc)=>Math.round((sexo==='M'?2.5*imc+29.5:2.3*imc+28.5)+g.rnd(-4,4));
 const r50=x=>Math.round(x/50)*50;
 const fmt=n=>Number(n).toLocaleString('es-MX');
 const joinEs=a=>a.length<2?(a[0]||''):a.slice(0,-1).join(', ')+' y '+a[a.length-1];
@@ -213,11 +215,13 @@ const CONSIST={
    Cada pregunta pertenece a una etapa. Las que no declaran etapa toman la del mapa. */
 const ETAPAS=[['Ev','Evaluación (ABCD)'],['A','Antropométrica'],['B','Bioquímica'],['C','Clínica'],['D','Dietética'],['Dx','Diagnóstico (PES)'],['I','Intervención'],['M','Monitoreo']];
 const ETAPA_DE={
-  A:'imc imcCls imcPre talla_ar pctPerd blackburn pesoAj pesoSeco clsZ tallaE desnCls mna mnaCls sarc',
-  B:'gluc a1cMeta lip tfg gStage anemia anemInf ctgo fib4 fib4cls homa child densU t3 tgEmb',
+  Ev:'abcd',
+  A:'crPerd crGlim imc imcCls imcPre talla_ar pctPerd blackburn pesoAj pesoSeco clsZ tallaE desnCls mna mnaCls sarc',
+  B:'crAnemia crRealim gluc a1cMeta lip tfg gStage anemia anemInf ctgo fib4 fib4cls homa child densU t3 tgEmb',
   C:'ta siiSub siiAlarma ergeCls caquexia',
-  D:'sodio azucar acProb fodmap de deCls recKcal recAdec recAdecN',
-  M:'ritmo gid'
+  D:'r24 sodio azucar acProb fodmap de deCls recKcal recAdec recAdecN',
+  Dx:'pes',
+  M:'monit ritmo gid'
 };
 const etapaDe=q=>q.etapa||Object.keys(ETAPA_DE).find(k=>ETAPA_DE[k].split(' ').includes(q.id))||'I';
 

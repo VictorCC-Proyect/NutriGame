@@ -9,7 +9,7 @@
 /* ---------------- ERGE ---------------- */
 function buildErge(g){
   const sexo=g.pick(['M','F']), edad=g.int(28,62), talla=r1(sexo==='M'?g.rnd(1.62,1.82):g.rnd(1.50,1.68),2);
-  const peso=r1(g.rnd(24,35)*talla*talla,1), imc=r1(Clin.imc(peso,talla),1), cint=Math.round(sexo==='M'?g.rnd(94,118):g.rnd(84,108));
+  const peso=r1(g.rnd(24,35)*talla*talla,1), imc=r1(Clin.imc(peso,talla),1), cint=cinturaAd(g,sexo,imc);
   const grade=g.pick(['NE','A','B','C','D']); const odin=grade==='C'||grade==='D';
   const f={sexo,edad,talla,peso};
   const pool=[Gen.imc(f,1),Gen.mifflin(f,6)];
@@ -58,7 +58,7 @@ function buildErge(g){
 
   const ergePes={cena:{p:'Patrón de alimentación no deseable',e:'cena abundante y acostarse 30 minutos después',s:'pirosis y regurgitación nocturnas 4–5 veces por semana'},
     volumen:{p:'Patrón de alimentación no deseable',e:'dos comidas muy abundantes al día',s:'pirosis posprandial 4–5 veces por semana'},
-    peso:{p:'Obesidad',e:'ingesta energética mayor a su gasto',s:`IMC de ${imc} kg/m², cintura de ${cint} cm y aumento de 8 kg en un año`}}[clave];
+    peso:{p:imc>=30?'Obesidad':'Sobrepeso',e:'ingesta energética mayor a su gasto',s:`IMC de ${imc} kg/m², cintura de ${cint} cm y aumento de 8 kg en un año`}}[clave];
   if(ergePes)pool.push(PES(g,{ok:ergePes,alt:pesAlt(g,['protBaja','perdida','liquidos','deglucion']),ideal:`El hábito documentado (${ergePes.e}) explica los síntomas por un mecanismo conocido: ${HAB[clave][2]}`}));
   const dx=`${corrC}${odin?' con odinofagia':''} · IMC ${imc}`;
   return{sub:'ERGE',
@@ -191,7 +191,7 @@ function buildMasld(g){
       {t:OPa[2],por:'La grasa saturada y la carne procesada aumentan ceramidas y diacilgliceroles hepáticos, que bloquean la señal de insulina.'},
       {t:OPa[3],por:'La vitamina E sólo se considera en esteatohepatitis demostrada por biopsia en personas sin diabetes y no sustituye la dieta.'}]}));
   pool.push(PES(g,{ok:{p:'Ingesta excesiva de azúcares añadidos',e:'≈1.5 L/d de bebidas azucaradas y jugo',s:`ALT de ${alt} U/L, triglicéridos elevados y esteatosis grado II`},
-    valida:{p:'Obesidad',e:'ingesta energética habitual mayor que el gasto',s:`IMC de ${r1(Clin.imc(peso,talla),1)} kg/m²`,porque:'La obesidad es real y debe atenderse, pero el problema que explica directamente el daño hepático es la fructosa de las bebidas: entra a la lipogénesis de novo sin el freno de la fosfofructocinasa. Es la causa más específica y modificable, y su corrección baja la grasa hepática aun antes de perder mucho peso.'},
+    valida:{p:Clin.imc(peso,talla)>=30?'Obesidad':'Sobrepeso',e:'ingesta energética habitual mayor que el gasto',s:`IMC de ${r1(Clin.imc(peso,talla),1)} kg/m²`,porque:'El exceso de peso es real y debe atenderse, pero el problema que explica directamente el daño hepático es la fructosa de las bebidas: entra a la lipogénesis de novo sin el freno de la fosfofructocinasa. Es la causa más específica y modificable, y su corrección baja la grasa hepática aun antes de perder mucho peso.'},
     alt:pesAlt(g,['protBaja','perdida','deglucion','alcohol']),ideal:'La fructosa de las bebidas entra a la lipogénesis hepática sin el control de la fosfofructocinasa; la esteatosis, la ALT y los triglicéridos son los signos medibles de ese exceso.'}));
   const dx=`EHMet · FIB-4 ${fib4} (${fCat.toLowerCase()}) · HOMA-IR ${homa}`;
   return{sub:'Hígado graso',plan:{kcal:r50(Clin.mifflin(sexo,peso,Math.round(talla*100),edad)*1.4-500)},
@@ -199,7 +199,7 @@ function buildMasld(g){
     motivo:'Esteatosis hepática grado II en ultrasonido de rutina y transaminasas elevadas. Asintomático.',
     antecedentes:[['Patológicos','Prediabetes, HTA en tratamiento'],['Alcohol',`${g.int(5,15)} g/d promedio`],['Medicamentos','Telmisartán 40 mg/d']],
     signos:[['Presión arterial',`${g.int(130,146)}/${g.int(82,92)} mmHg`],['Acantosis nigricans','Cuello y axilas']],
-    antropo:[['Peso',`${peso} kg`],['Talla',`${talla} m`],['Cintura',`${Math.round(sexo==='M'?g.rnd(104,124):g.rnd(94,114))} cm`]],
+    antropo:[['Peso',`${peso} kg`],['Talla',`${talla} m`],['Cintura',`${cinturaAd(g,sexo,Clin.imc(peso,talla))} cm`]],
     dieta:{texto:'Desayuno: jugo de naranja 500 mL y pan dulce. Comida: arroz, cerdo en salsa, 6 tortillas, refresco 600 mL. Cena: tacos o hamburguesa.',est:`Bebidas azucaradas ≈1.5 L/d.`},
     labs:[{grupo:'Perfil hepático',items:[lab('AST',ast,'U/L',10,40,0),lab('ALT',alt,'U/L',7,40,0),lab('GGT',g.int(55,120),'U/L',8,61,0),lab('Albúmina',r1(g.rnd(3.9,4.6),1),'g/dL',3.5,5),lab('Plaquetas',plt,'×10³/µL',150,450,0),lab('FIB-4 (reportado por hepatología)',fib4,'',null,1.3,2)]},
       {grupo:'Metabolismo de glucosa',items:[lab('Glucosa',glu,'mg/dL',70,99,0),lab('Insulina',ins,'µU/mL',2.6,24.9),lab('HbA1c',r1(g.rnd(5.7,6.3),1),'%',4,5.6)]},

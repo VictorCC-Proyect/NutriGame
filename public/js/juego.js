@@ -438,7 +438,7 @@ async function renderProg(){
     const filas=Object.keys(SALAS).map(s=>({s,temas:SALAS[s].temas.map(t=>({t,st:state.temasSt[s+'/'+t.id]})).filter(x=>x.st)})).filter(x=>x.temas.length);
     const debiles=Object.entries(state.temasSt).filter(([,v])=>v.n>=3).sort((a,b)=>a[1].ok/a[1].n-b[1].ok/b[1].n).slice(0,3);
     b.innerHTML=filas.length?`${debiles.length?`<p class="note" style="margin:0">Temas a reforzar: ${debiles.map(([k,v])=>{const[s,t]=k.split('/');return`<b>${(SALAS[s].temas.find(x=>x.id===t)||{}).n||t}</b> (${Math.round(v.ok/v.n*100)} %)`}).join(', ')}. El juego te los presenta con más frecuencia.</p>`:''}
-      ${filas.map(f=>`<section><h3 class="sec">${SALAS[f.s].nombre}</h3>${f.temas.map(({t,st})=>{const p=Math.round(st.ok/st.n*100);return`<div class="barra"><span>${t.n}</span><div class="bar"><i class="${p>=80?'ok':p>=60?'mid':'bad'}" style="width:${p}%"></i></div><b>${p} %</b><em>${st.ok}/${st.n}</em></div>`}).join('')}</section>`).join('')}
+      ${filas.map(f=>`<section><h3 class="sec">${SALAS[f.s].nombre}</h3>${f.temas.map(({t,st})=>{const p=Math.round(st.ok/st.n*100);return`<div class="barra"><span>${t.n}</span><div class="bar"><i class="${p>=80?'ok':p>=60?'mid':'bad'}" style="width:${p}%"></i></div><b>${p} %</b><em>${r1(st.ok,1)} de ${st.n}</em></div>`}).join('')}</section>`).join('')}
       <section><h3 class="sec">Por etapa del Proceso de Atención Nutricia</h3>${porEtapa()}</section>`
       :'<p class="note" style="margin:0">Aún no hay respuestas registradas. Atiende pacientes y aquí verás tu precisión por sala, tema y etapa.</p>';
   }else if(pTab==='lib'){
@@ -461,8 +461,7 @@ async function renderProg(){
 }
 function porEtapa(){
   const tot={};Object.entries(state.qs).forEach(([id,v])=>{const e=etapaDe({id});tot[e]=tot[e]||{n:0,ok:0};tot[e].n+=v.n;tot[e].ok+=v.ok});
-  if(state.qs.pes){tot.Dx={...state.qs.pes}}
-  return ETAPAS.filter(([k])=>tot[k]).map(([k,n])=>{const p=Math.round(tot[k].ok/tot[k].n*100);return`<div class="barra"><span>${k} · ${n}</span><div class="bar"><i class="${p>=80?'ok':p>=60?'mid':'bad'}" style="width:${p}%"></i></div><b>${p} %</b><em>${tot[k].ok}/${tot[k].n}</em></div>`}).join('')||'<p class="ref">Sin datos aún.</p>';
+  return ETAPAS.filter(([k])=>tot[k]).map(([k,n])=>{const p=Math.round(tot[k].ok/tot[k].n*100);return`<div class="barra"><span>${k} · ${n}</span><div class="bar"><i class="${p>=80?'ok':p>=60?'mid':'bad'}" style="width:${p}%"></i></div><b>${p} %</b><em>${r1(tot[k].ok,1)} de ${tot[k].n}</em></div>`}).join('')||'<p class="ref">Sin datos aún.</p>';
 }
 function openProg(){$('#prog').hidden=false;renderProg();syncPause()}
 $('#btnProg').addEventListener('click',openProg);$('#pClose').addEventListener('click',()=>{$('#prog').hidden=true;syncPause()});

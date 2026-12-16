@@ -95,7 +95,7 @@ const Partida=(()=>{
     yo.xpCasos=(yo.xpCasos||[]).slice();yo.xpCasos[i]=u.xp;
     yo.xp=totalXp();
     const sc=(u.scores||[]).filter(x=>x!=null);
-    if(!c.done){yo.caso=i;yo.paso=sc.length;yo.sc=sc.map(x=>r1(x,2));yo.fase=etapaDe(c.preguntas[Math.min(u.step,c.preguntas.length-1)])}
+    if(!c.done){yo.caso=i;yo.paso=sc.length;yo.sc=sc.map(x=>r1(x,2));yo.fase=sc.length<c.preguntas.length?etapaDe(c.preguntas[sc.length]):''}
     yo.hist=Object.assign({},yo.hist||{},{[i]:sc.map((x,k)=>[etapaDe(c.preguntas[k]),r1(x,2)])});
     yo.aciertos=r1((yo.aciertosBase||0)+sc.reduce((a,b)=>a+b,0),2);
     yo.resp=(yo.respBase||0)+sc.length;
@@ -293,9 +293,9 @@ const Partida=(()=>{
     const xpProm=Math.round(jug.reduce((s,j)=>s+(j.xp||0),0)/n);
     const ac=jug.reduce((s,j)=>s+(j.aciertos||0),0),rs=jug.reduce((s,j)=>s+(j.resp||0),0);
     const prec=rs?Math.round(ac/rs*100):0;
-    // Puntos críticos: % de intentos fallidos (puntaje < 1) por etapa del PAN
-    const porE={};jug.forEach(j=>Object.values(j.hist||{}).forEach(arr=>arr.forEach(([e,sc])=>{const t=porE[e]=porE[e]||{n:0,mal:0};t.n++;if(sc<1)t.mal++})));
-    const crit=ETAPAS.filter(([k])=>porE[k]).map(([k,nm])=>{const p=Math.round(porE[k].mal/porE[k].n*100);return`<div class="barra"><span>${k} · ${nm}</span><div class="bar"><i class="${p>=40?'bad':p>=20?'mid':'ok'}" style="width:${Math.max(3,p)}%"></i></div><b>${p} %</b><em>${porE[k].mal}/${porE[k].n} fallidos</em></div>`}).join('');
+    // Puntos críticos: % de error promedio por etapa del PAN (un 89 % de puntaje cuenta como 11 % de error)
+    const porE={};jug.forEach(j=>Object.values(j.hist||{}).forEach(arr=>arr.forEach(([e,sc])=>{const t=porE[e]=porE[e]||{n:0,err:0};t.n++;t.err+=1-sc})));
+    const crit=ETAPAS.filter(([k])=>porE[k]).map(([k,nm])=>{const p=Math.round(porE[k].err/porE[k].n*100);return`<div class="barra"><span>${k} · ${nm}</span><div class="bar"><i class="${p>=40?'bad':p>=20?'mid':'ok'}" style="width:${Math.max(3,p)}%"></i></div><b>${p} %</b><em>${porE[k].n} respuesta${porE[k].n===1?'':'s'}</em></div>`}).join('');
     const filas=ordenar(jug).map((j,i)=>{
       const nm=esc((nombres[j.id]&&nombres[j.id].name)||'Alumno');
       const h=(j.hist||{})[j.fin?j.hechos-1:j.caso]||[];
@@ -307,7 +307,7 @@ const Partida=(()=>{
       <div class="kpis"><div><span>Conectados</span><b>${conect}/${n}</b></div><div><span>XP promedio</span><b>${fmt(xpProm)}</b></div><div><span>Precisión del grupo</span><b>${prec} %</b></div><div><span>Inactivos &gt;1 min</span><b class="${inact?'warn':''}">${inact}</b></div></div>
       <div class="tblwrap"><table class="labs profeT"><thead><tr><th>#</th><th>Alumno</th><th>Caso</th><th>Fase del PAN (caso actual)</th><th>XP</th><th>Precisión</th></tr></thead><tbody>${filas}</tbody></table></div>
       <p class="ref">Chips: verde = acertó · ámbar = parcial · rojo = falló · contorno = fase en curso.</p>
-      ${crit?`<h3 class="sec" style="margin-top:12px">Puntos críticos del grupo</h3>${crit}<p class="ref">% de intentos fallidos por etapa · ámbar ≥20 %, rojo ≥40 %: buen momento para detener la clase y explicar.</p>`:''}</section>`;
+      ${crit?`<h3 class="sec" style="margin-top:12px">Puntos críticos del grupo</h3>${crit}<p class="ref">% de error promedio por etapa · ámbar ≥20 %, rojo ≥40 %: buen momento para detener la clase y explicar.</p>`:''}</section>`;
   }
   function renderSala(b){
     const lista=ordenar(P.estado==='terminada'&&P.final?P.final:jug);

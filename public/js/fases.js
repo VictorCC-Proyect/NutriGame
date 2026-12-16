@@ -49,7 +49,8 @@ function preguntaABCD(g,c){
   (c.antropo||[]).forEach(([k,v])=>{if(ABCD_EXCLUIR.test(k)||/calcúlala/.test(v))return;A.push(itemABCD(`${k}: ${v}`,'A'))});
   (c.labs||[]).forEach(gp=>gp.items.forEach(it=>{if(ABCD_EXCLUIR.test(it.n)||ABCD_EXCLUIR.test(String(it.txt||'')))return;
     if(/diuresis|^volumen/i.test(it.n)){C.push(itemABCD(`${/^volumen/i.test(it.n)?'Volumen urinario':it.n}: ${valLab(it)}`,'C'));return}
-    const x=itemABCD(`${it.n}: ${valLab(it)}`,'B');x.anormal=!!flagOf(it)||/EGO|orina/i.test(gp.grupo);B.push(x)}));
+    const egoG=/EGO|orina/i.test(gp.grupo),nom=egoG&&!/orina|urinari/i.test(it.n)?(it.n==='Densidad'?'Densidad urinaria':/^(Color|Aspecto|Sedimento)$/.test(it.n)?`${it.n} de la orina`:`${it.n} en orina`):it.n;
+    const x=itemABCD(`${nom}: ${valLab(it)}`,'B');x.trampa=itemABCD(`${it.n}: ${valLab(it)}`,'B').trampa;x.anormal=!!flagOf(it)||egoG;B.push(x)}));
   (c.antecedentes||[]).forEach(([k,v])=>{
     if(ABCD_EXCLUIR.test(k))return;
     if(/suplement|alcohol/i.test(k)){D.push(itemABCD(`${k}: ${v}`,'D'));return}
