@@ -149,6 +149,12 @@ legend{font-weight:600;font-size:13px;padding:0 4px}
 .toast{background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:8px 14px;font-size:14px;box-shadow:0 8px 24px rgba(0,0,0,.5);animation:tin .25s ease-out}
 .toast.xp{border-color:var(--xp)}
 
+/* Sello "Powered by Netlify" (abajo a la derecha): se deja libre su espacio para que no tape botones */
+.con-sello body{padding-bottom:84px}
+.con-sello .pfoot{padding-bottom:68px}
+.con-sello .pbody:last-child{padding-bottom:84px}
+.con-sello .toasts{bottom:calc(124px + env(safe-area-inset-bottom,0px))}
+
 /* PAN, PES, plan, progreso */
 .pan{display:flex;gap:4px;flex-wrap:wrap}
 .pan span{font-family:var(--f-mono);font-size:11px;font-weight:600;min-width:30px;text-align:center;padding:3px 6px;border-radius:5px;border:1px solid var(--line);color:var(--muted);opacity:.45}
@@ -314,6 +320,14 @@ table.profeT td{vertical-align:middle}table.profeT .pill{margin-left:4px}
 <div class="pausaov" id="pausaOv" hidden role="alertdialog" aria-live="assertive">⏸ El profesor pausó la partida<br><small style="font-size:14px;font-family:var(--f-body,inherit)">Tu tiempo no corre mientras esté en pausa.</small></div>
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
+<script>
+/* Detecta el sello que Netlify inserta en la página y reserva su espacio; si se desactiva, no hace nada */
+(function(){
+  const es=n=>n.nodeType===1&&(n.tagName==='IFRAME'||/netlify/i.test(n.id+' '+n.className+' '+n.tagName));
+  const ver=()=>document.documentElement.classList.toggle('con-sello',[...document.body.children,...document.documentElement.children].some(es));
+  ver();const o=new MutationObserver(ver);o.observe(document.body,{childList:true});o.observe(document.documentElement,{childList:true});
+})();
+</script>
 <script src="js/nube-web.js"></script>
 <script src="js/datos/oms.js"></script>
 <script src="js/core.js"></script>
