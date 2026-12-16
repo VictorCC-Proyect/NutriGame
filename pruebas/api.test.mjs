@@ -5,10 +5,10 @@ import { esAdmin } from "../netlify/functions/api/rol.mjs";
 import { memoria } from "./memoria.mjs";
 const ADMIN = "admin@ejemplo.test", DIA = 864e5;
 function mundo() {
-  const store = memoria(); let t = Date.UTC(2027, 0, 10);
+  const store = memoria(); store.m.set("s/salas", JSON.stringify({ js: "SALAS", v: "1", ts: 1 })); let t = Date.UTC(2027, 0, 10);
   const api = async (correo, ruta, body, extra = {}) => {
     const r = await handle(new Request("https://x.test/api/" + ruta, { method: body ? "POST" : "GET", headers: { origin: "https://x.test", ...extra }, body: body ? JSON.stringify(body) : undefined }),
-      { store, salas: "SALAS", ahora: () => t, quien: async () => correo ? { uid: "u_" + correo.replace(/\W/g, "_"), email: correo, admin: correo === ADMIN, nombre: correo.split("@")[0] } : null });
+      { store, ahora: () => t, quien: async () => correo ? { uid: "u_" + correo.replace(/\W/g, "_"), email: correo, admin: correo === ADMIN, nombre: correo.split("@")[0] } : null });
     const tx = await r.text(); let j; try { j = JSON.parse(tx); } catch { j = tx; } return { s: r.status, j };
   };
   return { store, api, pasa: ms => { t += ms; }, get t() { return t; } };
@@ -29,10 +29,10 @@ test("código de estudiante: un solo uso, vence, renueva sin perder días, revoc
   const rs = await Promise.all(["a@x.mx", "b@x.mx", "c@x.mx"].map(u => api(u, "canjear", { codigo: a.toLowerCase() })));
   assert.equal(rs.filter(r => r.s === 200).length, 1); const i = rs.findIndex(r => r.s === 200), yo = ["a@x.mx", "b@x.mx", "c@x.mx"][i];
   assert.equal((await api(yo, "salas")).j, "SALAS"); const h1 = (await api(yo, "yo")).j.acceso.estudiante.hasta; assert.equal(new Date(h1).toISOString().slice(0, 10), "2027-05-10");
-  const b = (await api(ADMIN, "admin/crear", { tipo: "estudiante", meses: 6 })).j.codigo; await api(yo, "canjear", { codigo: b });
-  assert.equal(new Date((await api(yo, "yo")).j.acceso.estudiante.hasta).toISOString().slice(0, 10), "2027-11-10");
+  const b = (await api(ADMIN, "admin/crear", { tipo: "estudiante", meses: 12 })).j.codigo; await api(yo, "canjear", { codigo: b });
+  assert.equal(new Date((await api(yo, "yo")).j.acceso.estudiante.hasta).toISOString().slice(0, 10), "2028-05-10");
   await api(ADMIN, `admin/${b}/revocar`, {}); assert.equal((await api(yo, "salas")).s, 403); await api(ADMIN, `admin/${b}/reactivar`, {}); assert.equal((await api(yo, "salas")).s, 200);
-  w.pasa(310 * DIA); assert.equal((await api(yo, "salas")).s, 403); await api(ADMIN, `admin/${b}/extender`, { meses: 4 }); assert.equal((await api(yo, "salas")).s, 200); });
+  w.pasa(500 * DIA); assert.equal((await api(yo, "salas")).s, 403); await api(ADMIN, `admin/${b}/extender`, { meses: 4 }); assert.equal((await api(yo, "salas")).s, 200); });
 test("10 códigos malos bloquean una hora", async () => { const w = mundo(), { api } = w;
   for (let i = 0; i < 10; i++) assert.equal((await api("m@x.mx", "canjear", { codigo: "EST-AAAAA" + "ABCDEFGHJK"[i] })).s, 404);
   assert.equal((await api("m@x.mx", "canjear", { codigo: "EST-AAAAAA" })).s, 429); w.pasa(3601e3); assert.equal((await api("m@x.mx", "canjear", { codigo: "EST-AAAAAA" })).s, 404); });
@@ -70,4 +70,12 @@ test("partida: sólo una viva, transiciones, último envío con gracia", async (
 test("rol de administrador", () => {
   for (const u of [{ appMetadata: { roles: ["admin"] } }, { appMetadata: { roles: ["Admin "] } }, { appMetadata: { roles: ["x, admin"] } }, { role: "admin" }]) assert.equal(esAdmin(u), true);
   for (const u of [null, {}, { appMetadata: { roles: ["administrador"] } }, { userMetadata: { roles: ["admin"], role: "admin" }, appMetadata: {} }]) assert.equal(esAdmin(u), false);
+});
+
+test("casos de paga: sólo el admin los cambia y se validan", async () => {
+  const { api, store } = mundo(), js = ["gine", "pedi", "geri", "onco", "nefro", "digest", "car"].map(a => `registrar('${a}',{});`).join("");
+  assert.equal((await api("a@x.mx", "admin/salas", { js })).s, 403); assert.equal((await api(null, "admin/salas", { js })).s, 401);
+  assert.equal((await api(ADMIN, "admin/salas", { js: "registrar('pedi')" })).s, 400); assert.equal((await api(ADMIN, "admin/salas", { js: js + "(" })).s, 400);
+  assert.equal((await api(ADMIN, "admin/salas", { js })).s, 200); assert.equal((await api(ADMIN, "salas")).j, js); assert.ok(store.m.has("s/salas-prev"));
+  const e = (await api(null, "estado")).j; assert.equal(e.salas.length, 8); assert.equal(Object.keys(e).length, 1);
 });

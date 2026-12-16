@@ -9,9 +9,10 @@
      a/<id>                  actividad (partida en vivo o tarea)
      g/<CODIGO>/<id>         índice de actividades por grupo
      r/<id>/<uid>            avance y resultados de un alumno en una actividad
+     s/salas                 casos de paga {js,v,ts} (s/salas-prev: versión anterior). No están en el repositorio
      p/<uid>                 progreso personal · rk/<uid> ranking opcional · f/<uid> intentos fallidos
    ===================================================================== */
-import { randomInt } from "node:crypto";
+import { randomInt, createHash } from "node:crypto";
 
 export const CUPO = 25;
 const ABC = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";            // sin 0/O ni 1/I
@@ -28,6 +29,13 @@ const norm = c => String(c || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 export const bonito = c => c.slice(0, 3) + "-" + c.slice(3);
 function sumaMeses(t, m) { const d = new Date(t), dia = d.getUTCDate(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + m); d.setUTCDate(Math.min(dia, new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate())); return d.getTime(); }
 
+/* Revisa el archivo de casos antes de guardarlo: completo y sin errores de escritura */
+export function empaque(js, ts) {
+  if (typeof js !== "string" || !["gine", "pedi", "geri", "onco", "nefro", "digest", "car"].every(a => js.includes(`registrar('${a}'`))) throw new Falla("Ese archivo no tiene las 7 salas completas");
+  try { new Function(js); } catch (e) { throw new Falla("El archivo tiene un error y no se guardó: " + e.message); }
+  return { js, v: createHash("sha256").update(js).digest("hex").slice(0, 8), ts };
+}
+
 async function cuerpo(req, max = 48 * 1024) {
   const t = await req.text();
   if (t.length > max) throw new Falla("Son demasiados datos", 413);
@@ -36,7 +44,7 @@ async function cuerpo(req, max = 48 * 1024) {
   return o;
 }
 
-export async function handle(req, { store, quien, salas, borrarUsuario, ahora = () => Date.now() }) {
+export async function handle(req, { store, quien, borrarUsuario, ahora = () => Date.now() }) {
   const url = new URL(req.url), seg = url.pathname.replace(/^\/api\/?/, "").split("/").filter(Boolean);
   const leer = k => store.get(k, { type: "json" });
   const poner = (k, v, o) => store.setJSON(k, v, o);
@@ -92,6 +100,7 @@ export async function handle(req, { store, quien, salas, borrarUsuario, ahora = 
       const s = await sesion(false);
       return json(s ? { sesion: true, uid: s.yo.uid, email: s.yo.email, nombre: s.cta.nombre, acceso: s.acc } : { sesion: false });
     }
+    if (seg[0] === "estado" && !POST) { const d = await leer("s/salas"); return json({ salas: d ? d.v : null }); }
     const s = await sesion(), { yo, cta, acc } = s;
 
     if (seg[0] === "nombre" && POST) {
@@ -135,7 +144,8 @@ export async function handle(req, { store, quien, salas, borrarUsuario, ahora = 
 
     if (seg[0] === "salas" && !POST) {
       if (!acc.salas) throw new Falla("Tu cuenta no tiene acceso a estas salas", 403);
-      return new Response(salas, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "private, no-store" } });
+      const d = await leer("s/salas"); if (!d) throw new Falla("Las salas no están disponibles por ahora. Intenta más tarde.", 503);
+      return new Response(d.js, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "private, no-store" } });
     }
 
     if (seg[0] === "progreso") {
@@ -262,12 +272,18 @@ export async function handle(req, { store, quien, salas, borrarUsuario, ahora = 
       if (!POST) {
         const ks = await lista("k/"), ds = await varios(ks);
         const out = await Promise.all(ds.map(async (d, i) => { const c = ks[i].slice(2); return d && { codigo: c, bonito: bonito(c), ...d, lugares: d.tipo === "profesor" ? (await lista(`l/${c}/`)).length : undefined }; }));
-        return json({ codigos: out.filter(Boolean).sort((a, b) => b.creado - a.creado) });
+        const d = await leer("s/salas");
+        return json({ salas: d && { v: d.v, ts: d.ts }, codigos: out.filter(Boolean).sort((a, b) => b.creado - a.creado) });
       }
-      const b = await cuerpo(req);
+      const b = await cuerpo(req, 900 * 1024);
+      if (seg[1] === "salas") {                                       // cambiar los casos de paga
+        const d = empaque(b.js, ahora()), antes = await leer("s/salas");
+        if (antes && antes.v !== d.v) await poner("s/salas-prev", antes);
+        await poner("s/salas", d); return json({ v: d.v });
+      }
       if (seg[1] === "crear") {
         if (!["estudiante", "profesor"].includes(b.tipo)) throw new Falla("Elige el tipo de plan");
-        if (![4, 6, 12].includes(+b.meses)) throw new Falla("Elige 4, 6 o 12 meses");
+        if (![4, 12].includes(+b.meses)) throw new Falla("Elige 4 o 12 meses");
         const correo = texto(b.correo, 120).toLowerCase();
         if (b.tipo === "profesor" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo)) throw new Falla("Escribe el correo de Google del profesor");
         for (let i = 0; i < 5; i++) {
@@ -280,7 +296,7 @@ export async function handle(req, { store, quien, salas, borrarUsuario, ahora = 
       const c = norm(seg[1]), k = await leer(`k/${c}`); if (!k) throw new Falla("Código no encontrado", 404);
       if (seg[2] === "revocar") k.revocado = true;
       else if (seg[2] === "reactivar") k.revocado = false;
-      else if (seg[2] === "extender") { if (![4, 6, 12].includes(+b.meses)) throw new Falla("Elige 4, 6 o 12 meses"); if (!k.hasta) k.meses += +b.meses; else k.hasta = sumaMeses(Math.max(k.hasta, ahora()), +b.meses); }
+      else if (seg[2] === "extender") { if (![4, 12].includes(+b.meses)) throw new Falla("Elige 4 o 12 meses"); if (!k.hasta) k.meses += +b.meses; else k.hasta = sumaMeses(Math.max(k.hasta, ahora()), +b.meses); }
       else throw new Falla("No encontrado", 404);
       await poner(`k/${c}`, k); return json({ ok: true });
     }

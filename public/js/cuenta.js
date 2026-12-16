@@ -8,7 +8,11 @@
 const Cuenta=(()=>{
   const COMPRAR='https://www.instagram.com/nutrifit.conciencia/';
   const CODK='gn-codigo';
-  let yo=null,lista=false,google=true,cargando=true,grupo=null,codigos=null,ultimo=null;
+  /* Precios en pesos. El de lanzamiento termina solo: 31 de enero de 2027, 23:59 (hora del centro de México) */
+  const FIN_LANZ=Date.parse('2027-02-01T00:00:00-06:00'),PRECIOS={estudiante:{4:[99,149],12:[199,299]},profesor:{4:[699,999],12:[1799,2499]}};
+  const lanz=()=>Date.now()<FIN_LANZ,precio=(t,m)=>PRECIOS[t][m][lanz()?0:1],pesos=n=>'$'+n.toLocaleString('es-MX');
+  const tarifa=t=>`<div class="tarifa">${[4,12].map(m=>`<div><b>${pesos(precio(t,m))}</b><span>${m} meses</span>${lanz()?`<em>Desde el 1 de febrero: ${pesos(PRECIOS[t][m][1])}</em>`:''}</div>`).join('')}</div>`;
+  let yo=null,lista=false,google=true,cargando=true,grupo=null,codigos=null,salasV=null,ultimo=null;
   const esc=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const fechaL=t=>new Date(t).toLocaleDateString('es-MX',{day:'numeric',month:'long',year:'numeric'});
   const acc=()=>yo&&yo.acceso;
@@ -68,12 +72,13 @@ const Cuenta=(()=>{
   function abrir(){$('#cta').hidden=false;render();syncPause();if(esProfe())verGrupo();if(acc()&&acc().admin)verCodigos()}
   function cerrar(){$('#cta').hidden=true;syncPause();onZone(lastZone)}
   async function verGrupo(){try{grupo=await api('grupo');render()}catch(e){}}
-  async function verCodigos(){try{codigos=(await api('admin')).codigos;render()}catch(e){}}
+  async function verCodigos(){try{const r=await api('admin');codigos=r.codigos;salasV=r.salas;render()}catch(e){}}
   const formCodigo=t=>`<section class="card"><h3 class="sec">${t}</h3><label class="field"><span>Código de estudiante o el que te dio tu profesor</span><input id="cCod" maxlength="14" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="EST-XXXXXX o PRO-XXXXXX" value="${esc(pend())}" style="text-transform:uppercase;letter-spacing:.1em"></label><button class="btn primary" id="cAct" style="margin-top:10px">Activar código</button></section>`;
-  const planes=()=>`<section><h3 class="sec">Planes</h3><div class="planes">
+  const planes=()=>`<section><h3 class="sec">Planes</h3>${lanz()?'<p class="okbox" style="margin:0 0 8px"><b>Precio de lanzamiento</b> hasta el 31 de enero de 2027.</p>':''}<div class="planes">
       <div class="plan1"><b>Gratis</b><span>Nutrición Clínica General: diabetes, hipertensión, dislipidemias y obesidad. Sin cuenta.</span></div>
-      <div class="plan1"><b>Estudiante</b><span>Las 9 salas con UCI, los 3 niveles y tu progreso en todos tus dispositivos.</span></div>
-      <div class="plan1"><b>Profesor</b><span>Todo lo anterior, más tu grupo de 25 alumnos, partidas en vivo, tareas con fecha límite y calificaciones para descargar.</span></div></div>
+      <div class="plan1"><b>Estudiante</b><span>Las 9 salas con UCI, los 3 niveles y tu progreso en todos tus dispositivos.</span>${tarifa('estudiante')}</div>
+      <div class="plan1"><b>Profesor</b><span>Todo lo anterior, más tu grupo de 25 alumnos, partidas en vivo, tareas con fecha límite y calificaciones para descargar.</span>${tarifa('profesor')}</div></div>
+      <p class="ref" style="margin:8px 0 0">Precios en pesos mexicanos. Un solo pago, sin cobros automáticos.</p>
       <a class="btn" href="${COMPRAR}" target="_blank" rel="noopener" style="margin-top:10px;display:inline-block;text-decoration:none">Pedir mi código por Instagram</a></section>`;
   function render(){
     const b=$('#ctaBody');if(!b||$('#cta').hidden)return;
@@ -133,23 +138,26 @@ const Cuenta=(()=>{
   function adminHtml(){
     return`<section class="card"><h3 class="sec">Crear código de venta</h3><div class="fields">
         <label class="field"><span>Plan</span><select id="aTipo"><option value="estudiante">Estudiante</option><option value="profesor">Profesor (25 alumnos)</option></select></label>
-        <label class="field"><span>Duración</span><select id="aMes"><option value="4">4 meses</option><option value="6">6 meses</option><option value="12">12 meses</option></select></label></div>
+        <label class="field"><span>Duración</span><select id="aMes"><option value="4">4 meses</option><option value="12">12 meses</option></select></label></div><p class="okbox" id="aPrecio" style="margin:10px 0 0"></p>
         <label class="field" id="aCorreoL" style="margin-top:10px" hidden><span>Correo de Google del profesor (sólo esa cuenta será el profesor)</span><input id="aCorreo" type="email" autocomplete="off" autocapitalize="none" placeholder="profesor@gmail.com"></label>
         <label class="field" style="margin-top:10px"><span>Nota para ti (a quién se lo vendiste)</span><input id="aNota" maxlength="80" placeholder="Ej. Ana, pagó el 20 de enero"></label>
         <button class="btn primary" id="aCrear" style="margin-top:10px">Crear código</button><div id="aNuevo"></div></section>
       <section><h3 class="sec">Códigos vendidos${codigos?` · ${codigos.length}`:''}</h3>${!codigos?'<p class="ref">Cargando…</p>':codigos.length?codigos.map(k=>{const[e,cl]=estadoK(k);
         return`<details class="err"><summary><b style="font-family:var(--f-mono)">${esc(k.bonito)}</b> <span class="pill ${cl}">${e}</span> <span class="psub">${k.tipo==='profesor'?`Profesor · ${k.lugares}/25`:'Estudiante'}${k.nota?' · '+esc(k.nota):''}</span></summary>
           <p class="ref">${k.meses} meses · ${k.hasta?`vence el ${fechaL(k.hasta)} · ${esc(k.correo||k.correoUso||'')}`:k.correo?`para ${esc(k.correo)} · empieza a contar cuando entre`:'empieza a contar cuando lo activen'}</p>
-          <div class="rowbtn"><button class="btn ghost" data-ac="copiar" data-k="${k.codigo}">Copiar mensaje</button><button class="btn ghost" data-ac="extender" data-k="${k.codigo}">Dar más meses</button><button class="btn ghost" data-ac="${k.revocado?'reactivar':'revocar'}" data-k="${k.codigo}">${k.revocado?'Desbloquear':'Bloquear'}</button></div></details>`}).join(''):'<p class="ref">Todavía no creas ninguno.</p>'}</section>`}
+          <div class="rowbtn"><button class="btn ghost" data-ac="copiar" data-k="${k.codigo}">Copiar mensaje</button><button class="btn ghost" data-ac="extender" data-k="${k.codigo}">Dar más meses</button><button class="btn ghost" data-ac="${k.revocado?'reactivar':'revocar'}" data-k="${k.codigo}">${k.revocado?'Desbloquear':'Bloquear'}</button></div></details>`}).join(''):'<p class="ref">Todavía no creas ninguno.</p>'}</section>
+      <section><h3 class="sec">Casos de paga</h3><p class="ref" style="margin:0 0 8px">${salasV?`Última actualización: ${fechaL(salasV.ts)}.`:'Sin cargar.'} Están guardados sólo en el servidor.</p><label class="btn" style="display:inline-block;cursor:pointer">Subir casos nuevos<input id="aSalas" type="file" accept=".js,.txt,text/javascript,text/plain" style="position:absolute;opacity:0;width:1px;height:1px"></label></section>`}
   const mensaje=k=>`¡Gracias por tu compra! Tu acceso a Guardia Nutricia${k.tipo==='profesor'?' (plan profesor, 25 alumnos)':''} es de ${k.meses} meses.\n\n1. Abre este enlace en Safari o Chrome: ${enlace(k.bonito)}\n2. Entra con tu cuenta de Google${k.tipo==='profesor'?` (${k.correo})`:''}.\n3. Toca “Activar código”.\n\nTu código: ${k.bonito}`;
   function eventosAdmin(b){
-    $('#aTipo').onchange=e=>$('#aCorreoL').hidden=e.target.value!=='profesor';
+    const pr=()=>{const t=$('#aTipo').value;$('#aCorreoL').hidden=t!=='profesor';$('#aPrecio').innerHTML=`Cobra <b>${pesos(precio(t,$('#aMes').value))}</b>${lanz()?' · precio de lanzamiento':''}`};
+    $('#aTipo').onchange=$('#aMes').onchange=pr;pr();
+    $('#aSalas').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{await api('admin/salas',{js:await f.text()});toast('Casos actualizados');await verCodigos()}catch(x){toast(x.message)}e.target.value=''};
     on('aCrear',async()=>{const d={tipo:$('#aTipo').value,meses:+$('#aMes').value,correo:$('#aCorreo').value,nota:$('#aNota').value};
       const r=await api('admin/crear',d);const k={...d,...r,correo:d.correo.trim().toLowerCase()};document.activeElement.blur();await verCodigos();
       $('#aNuevo').innerHTML=`<div class="okbox" style="margin-top:10px"><b>${esc(r.bonito)}</b> listo. Cópialo y mándaselo a tu cliente.</div><button class="btn primary" id="aCop" style="margin-top:8px">Copiar mensaje para el cliente</button>`;on('aCop',()=>copiar(mensaje(k),'Mensaje copiado'))});
     b.querySelectorAll('[data-ac]').forEach(x=>x.onclick=async()=>{const k=codigos.find(q=>q.codigo===x.dataset.k),ac=x.dataset.ac;
       if(ac==='copiar'){copiar(mensaje(k),'Mensaje copiado');return}
-      if(ac==='extender'){x.parentNode.innerHTML=`<span class="psub">¿Cuántos?</span>${[4,6,12].map(m=>`<button class="btn" data-m="${m}">${m} meses</button>`).join('')}`;b.querySelectorAll('[data-m]').forEach(y=>y.onclick=async()=>{y.disabled=true;try{await api(`admin/${k.codigo}/extender`,{meses:+y.dataset.m});toast('Meses agregados');await verCodigos()}catch(e){toast(e.message)}});return}
+      if(ac==='extender'){x.parentNode.innerHTML=`<span class="psub">¿Cuántos?</span>${[4,12].map(m=>`<button class="btn" data-m="${m}">${m} meses</button>`).join('')}`;b.querySelectorAll('[data-m]').forEach(y=>y.onclick=async()=>{y.disabled=true;try{await api(`admin/${k.codigo}/extender`,{meses:+y.dataset.m});toast('Meses agregados');await verCodigos()}catch(e){toast(e.message)}});return}
       if(ac==='revocar'&&x.dataset.si!=='1'){x.dataset.si='1';x.textContent='¿Bloquear?';x.classList.add('danger');return}
       x.disabled=true;try{await api(`admin/${k.codigo}/${ac}`,{});await verCodigos()}catch(e){toast(e.message)}})}
 

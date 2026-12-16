@@ -2,7 +2,7 @@
    almacén (consistencia fuerte) y Netlify Identity (Google) como identidad. */
 import { getStore } from "@netlify/blobs";
 import { getUser, admin } from "@netlify/identity";
-import { handle } from "./logica.mjs";
+import { handle, empaque } from "./logica.mjs";
 import { esAdmin } from "./rol.mjs";
 import salas from "./salas.gen.mjs";
 
@@ -28,10 +28,14 @@ async function quien(req) {
   return ok;
 }
 
-export default async req => handle(req, {
-  store: getStore({ name: "guardia-nutricia-v2", consistency: "strong" }),
-  quien, salas,
+let sembrado = false;
+export default async req => {
+  const store = getStore({ name: "guardia-nutricia-v2", consistency: "strong" });
+  if (!sembrado) { await store.setJSON("s/salas", empaque(salas, Date.now()), { onlyIfNew: true }); sembrado = true; }
+  return handle(req, {
+  store, quien,
   borrarUsuario: uid => admin.deleteUser(uid)
 });
+};
 
 export const config = { path: "/api/*" };
