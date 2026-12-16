@@ -36,7 +36,7 @@ async function cuerpo(req, max = 48 * 1024) {
   return o;
 }
 
-export async function handle(req, { store, quien, salas, borrarUsuario, admins = [], ahora = () => Date.now() }) {
+export async function handle(req, { store, quien, salas, borrarUsuario, ahora = () => Date.now() }) {
   const url = new URL(req.url), seg = url.pathname.replace(/^\/api\/?/, "").split("/").filter(Boolean);
   const leer = k => store.get(k, { type: "json" });
   const poner = (k, v, o) => store.setJSON(k, v, o);
@@ -49,7 +49,7 @@ export async function handle(req, { store, quien, salas, borrarUsuario, admins =
 
   /* Acceso calculado SIEMPRE en el servidor a partir de los códigos vivos */
   async function acceso(yo, cta) {
-    const admin = admins.includes(yo.email);
+    const admin = yo.admin === true;
     const out = { admin, profesor: null, estudiante: null, grupos: [], todo: admin };
     const est = cta.estudiante && await leer(`k/${cta.estudiante.codigo}`);
     if (est) { out.estudiante = { hasta: est.hasta, activo: vigente(est) }; if (vigente(est)) out.todo = true; }

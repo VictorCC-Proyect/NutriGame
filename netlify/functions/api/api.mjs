@@ -13,9 +13,9 @@ async function quien(req) {
   const m = memoria.get(jwt);
   if (m && m.t > Date.now()) return m.u;
   const u = await getUser();
-  // Sólo cuentas de Google: su correo ya viene verificado
+  // Sólo cuentas de Google: su correo ya viene verificado. Administrador = rol "admin" puesto a mano en Netlify → Identity
   const prov = u && (u.provider || u.appMetadata?.provider);
-  const ok = u && u.email && prov === "google" ? { uid: u.id, email: u.email.toLowerCase(), nombre: u.name || "" } : null;
+  const ok = u && u.email && prov === "google" ? { uid: u.id, email: u.email.toLowerCase(), nombre: u.name || "", admin: (u.roles || []).includes("admin") } : null;
   if (memoria.size > 500) memoria.clear();
   if (ok) memoria.set(jwt, { u: ok, t: Date.now() + 60000 });
   return ok;
@@ -24,8 +24,6 @@ async function quien(req) {
 export default async req => handle(req, {
   store: getStore({ name: "guardia-nutricia-v2", consistency: "strong" }),
   quien, salas,
-  // Correo(s) de administrador: variable privada ADMIN_CORREO en Netlify, separados por coma
-  admins: (process.env.ADMIN_CORREO || "").toLowerCase().split(",").map(x => x.trim()).filter(Boolean),
   borrarUsuario: uid => admin.deleteUser(uid)
 });
 
