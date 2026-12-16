@@ -1,7 +1,14 @@
-# Guardia Nutricia · sitio estático + API de partidas (Netlify Functions + Blobs)
+# Guardia Nutricia · sitio estático + API de cuentas, códigos y clases (Netlify Functions + Blobs + Identity)
 [build]
   publish = "public"
-  command = "echo 'Sitio estático, sin compilación'"
+  command = "node scripts/empacar.mjs"
 
 [functions]
   node_bundler = "esbuild"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"

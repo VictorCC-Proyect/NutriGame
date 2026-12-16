@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="description" content="Simulador clínico de nutrición: casos aleatorios, laboratorios, PES y partidas en grupo.">
+<meta name="description" content="Simulador clínico de nutrición: casos aleatorios, laboratorios, PES, clases en vivo y tareas.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%277%27 fill=%27%234fbfb0%27/%3E%3Cpath d=%27M13 7h6v6h6v6h-6v6h-6v-6H7v-6h6z%27 fill=%27%2306211d%27/%3E%3C/svg%3E">
 <title>Guardia Nutricia</title>
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -228,6 +228,25 @@ table.matriz tr.culp td{background:rgba(240,181,74,.12)}table.matriz tr.culp td:
 .pb .band{position:absolute;left:73.08%;width:7.69%;top:0;bottom:0;background:rgba(92,201,138,.25)}
 .pb b{position:absolute;left:0;top:0;bottom:0;border-radius:5px;transition:width .2s}
 .pb b.ok{background:var(--ok)}.pb b.bad{background:var(--bad)}
+/* Cuenta, clase, guía y avisos */
+.btn.google{display:inline-flex;gap:10px;align-items:center;background:#fff;color:#1f1f1f;border-color:#fff;padding:11px 18px;font-size:15px}
+a{color:var(--accent)}a.btn{color:var(--fg)}
+.field[hidden]{display:none}
+.fila{display:flex;gap:8px}.fila input{flex:1;min-width:0}
+.planes{display:grid;gap:8px}.plan1{border:1px solid var(--line);border-radius:9px;padding:10px 12px;background:var(--panel2)}.plan1 b{display:block}.plan1 span{font-size:13.5px;color:var(--muted)}
+.alumnos{list-style:none;margin:10px 0 0;padding:0}.alumnos li{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:8px 0;border-top:1px solid var(--line)}
+.alumnos div{min-width:0}.alumnos b,.alumnos span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.alumnos span{font-size:12px;color:var(--muted)}
+.acto{display:flex;gap:10px;align-items:center;width:100%;text-align:left;border:1px solid var(--line);background:var(--panel2);border-radius:10px;padding:11px 12px;margin-top:8px}
+.acto:hover{border-color:var(--accent)}.acto .an{flex:1;min-width:0}.acto .an b{display:block}.acto .an em{font-style:normal;font-size:12.5px;color:var(--muted)}.acto .ad{font-size:13px;color:var(--muted);text-align:right}
+.cal{font-family:var(--f-mono);font-size:17px}.cal.ok,.cq .ok,.calG .ok{color:var(--ok)}.cal.mid,.cq .mid,.calG .mid{color:var(--warn)}.cal.bad,.cq .bad,.calG .bad{color:var(--bad)}
+.calG{text-align:center;border:1px solid var(--line);border-radius:12px;padding:18px;background:var(--panel2)}.calG span,.calG em{display:block;color:var(--muted);font-style:normal;font-size:13px}.calG b{font-family:var(--f-display);font-size:52px;line-height:1.1}
+.caso{padding:10px 0;border-top:1px solid var(--line)}.cq{display:flex;justify-content:space-between;gap:12px;font-size:14px;padding:3px 0}.cq b{font-family:var(--f-mono);white-space:nowrap}
+.globo{font-style:normal;background:var(--xp);color:#2a1b00;border-radius:9px;font-size:11px;padding:1px 6px;margin-left:3px}
+.coach{display:flex;gap:10px;align-items:center;background:var(--accent);color:var(--accent-ink);padding:10px 16px;font-size:14px;line-height:1.35}.coach[hidden]{display:none}
+.coach>b{font-family:var(--f-mono);font-size:11px;white-space:nowrap}.coach>span{flex:1}.coach .btn{color:inherit;border-color:rgba(6,33,29,.4);padding:4px 9px;font-size:12.5px}
+.lista{margin:0;padding-left:20px;display:grid;gap:6px}
+.pie{font-size:12.5px;color:var(--muted);border-top:1px solid var(--line);padding-top:12px;margin:4px 0 0}
+
 /* Panel del profesor y pausa */
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin-bottom:10px}
 .kpis div{border:1px solid var(--line);border-radius:9px;padding:8px 10px;background:var(--panel2)}
@@ -254,8 +273,9 @@ table.profeT td{vertical-align:middle}table.profeT .pill{margin-left:4px}
     <button class="btn difbtn" id="btnDif" title="Dificultad y temario">Básico</button>
     <button class="btn" id="btnExp" hidden>Expediente</button>
     <button class="btn" id="btnProg">Progreso</button>
-    <button class="btn" id="btnParty" title="Partida privada en grupo">Partida</button>
-    <button class="btn primary" id="btnTab">Tablet</button>
+    <button class="btn" id="btnParty" title="Partidas en vivo y tareas de tu clase">Clase</button>
+    <button class="btn" id="btnTab">Tablet</button>
+    <button class="btn" id="btnCta">Entrar</button>
   </header>
   <div class="partybar" id="partyBar" hidden></div>
   <div class="stage" id="stage">
@@ -267,6 +287,7 @@ table.profeT td{vertical-align:middle}table.profeT .pill{margin-left:4px}
   <div class="help"><span>Toca el mapa para caminar · o usa <kbd>WASD</kbd>/<kbd>flechas</kbd></span><span><kbd>E</kbd> atender · <kbd>T</kbd> tablet</span></div>
   <div class="stats" id="stats"></div>
   <p class="ref" id="nubeTxt">Progreso guardado en este navegador</p>
+  <footer class="pie"><b>Uso educativo.</b> Los pacientes son simulados. No uses este juego para diagnosticar ni tratar a personas reales; consulta a un profesional de la salud. Hecho por un estudiante de nutrición · <a href="avisos.html#terminos">Términos</a> · <a href="avisos.html#privacidad">Privacidad</a></footer>
 </div>
 
 <div class="sheet" id="caseSheet" hidden>
@@ -275,6 +296,7 @@ table.profeT td{vertical-align:middle}table.profeT .pill{margin-left:4px}
       <div class="prow"><div style="min-width:0"><div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px" id="cPills"></div><h2 class="ptitle" id="cTitle"></h2><div class="psub" id="cSub"></div></div><button class="x" id="cClose" aria-label="Cerrar">×</button></div>
       <div class="tabs" role="tablist" id="cTabs"><button class="tab" role="tab" data-t="exp" aria-selected="true">Expediente</button><button class="tab" role="tab" data-t="lab" aria-selected="false">Laboratorio</button><button class="tab" role="tab" data-t="eval" aria-selected="false">Evaluación</button></div>
     </div>
+    <div class="coach" id="coach" aria-live="polite" hidden></div>
     <div class="pbody" id="cBody"></div>
     <div class="pfoot"><button class="btn" id="cTablet">Abrir tablet</button></div>
   </div>
@@ -313,8 +335,23 @@ table.profeT td{vertical-align:middle}table.profeT .pill{margin-left:4px}
 </div>
 <div class="sheet" id="party" hidden style="z-index:23">
   <div class="panel" role="dialog" aria-modal="true" aria-labelledby="partyTitle">
-    <div class="phead" style="padding-bottom:12px"><div class="prow"><div><h2 class="ptitle" id="partyTitle">Partida privada</h2><div class="psub">Mismos casos para todo el grupo · ranking por XP</div></div><button class="x" id="partyClose" aria-label="Cerrar">×</button></div></div>
+    <div class="phead" style="padding-bottom:12px"><div class="prow"><div><h2 class="ptitle" id="partyTitle">Clase</h2><div class="psub">Partidas en vivo, tareas y calificaciones</div></div><button class="x" id="partyClose" aria-label="Cerrar">×</button></div></div>
     <div class="pbody" id="partyBody"></div>
+  </div>
+</div>
+<div class="sheet" id="cta" hidden style="z-index:27">
+  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="ctaTitle">
+    <div class="phead" style="padding-bottom:12px"><div class="prow"><div><h2 class="ptitle" id="ctaTitle">Mi cuenta</h2><div class="psub">Acceso, código y grupo</div></div><button class="x" id="ctaClose" aria-label="Cerrar">×</button></div></div>
+    <div class="pbody" id="ctaBody"></div>
+  </div>
+</div>
+<div class="sheet" id="hola" hidden style="z-index:28">
+  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="hTitle">
+    <div class="pbody">
+      <div><h2 class="ptitle" id="hTitle" style="font-size:26px">Bienvenido a tu guardia</h2><p style="margin:8px 0 0">Atiendes pacientes simulados: lees su expediente, interpretas laboratorios, diagnosticas y ves por qué acertaste o fallaste.</p></div>
+      <div class="rowbtn"><button class="btn primary" id="hSi">Hacer el caso guiado · 1 minuto</button><button class="btn" id="hNo">Ya sé jugar</button><button class="btn ghost" id="hEntrar">Tengo un código</button></div>
+      <p class="ref">Es material para estudiar. No sustituye el criterio de un profesional ni sirve para atender pacientes reales.</p>
+    </div>
   </div>
 </div>
 <div class="pausaov" id="pausaOv" hidden role="alertdialog" aria-live="assertive">⏸ El profesor pausó la partida<br><small style="font-size:14px;font-family:var(--f-body,inherit)">Tu tiempo no corre mientras esté en pausa.</small></div>
@@ -328,21 +365,16 @@ table.profeT td{vertical-align:middle}table.profeT .pill{margin-left:4px}
   ver();const o=new MutationObserver(ver);o.observe(document.body,{childList:true});o.observe(document.documentElement,{childList:true});
 })();
 </script>
-<script src="js/nube-web.js"></script>
 <script src="js/datos/oms.js"></script>
 <script src="js/core.js"></script>
 <script src="js/salas/ncg.js"></script>
-<script src="js/salas/gine.js"></script>
-<script src="js/salas/pedi.js"></script>
-<script src="js/salas/geri.js"></script>
-<script src="js/salas/onco.js"></script>
-<script src="js/salas/nefro.js"></script>
-<script src="js/salas/digest.js"></script>
-<script src="js/salas/car.js"></script>
 <script src="js/mapa.js"></script>
 <script src="js/fases.js"></script>
 <script src="js/plan.js"></script>
 <script src="js/juego.js"></script>
 <script src="js/partida.js"></script>
+<script src="js/auth.js"></script>
+<script src="js/cuenta.js"></script>
+<script src="js/guia.js"></script>
 
 </html>
