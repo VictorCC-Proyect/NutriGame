@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { handle } from "../netlify/functions/api/logica.mjs";
+import { esAdmin } from "../netlify/functions/api/rol.mjs";
 import { memoria } from "./memoria.mjs";
 const ADMIN = "admin@ejemplo.test", DIA = 864e5;
 function mundo() {
@@ -65,3 +66,8 @@ test("partida: sólo una viva, transiciones, último envío con gracia", async (
   await api(P, `actividad/${p2}/estado`, { estado: "jugando" }); assert.equal((await api("a@x.mx", `actividad/${p2}/avance`, { hechos: 1 })).s, 200);
   await api(P, `actividad/${p2}/estado`, { estado: "terminada" }); x.pasa(30e3); assert.equal((await api("a@x.mx", `actividad/${p2}/avance`, { hechos: 2 })).s, 200); x.pasa(60e3); assert.equal((await api("a@x.mx", `actividad/${p2}/avance`, {})).s, 409);
   assert.equal((await api(P, `actividad/${p2}/estado`, { estado: "jugando" })).s, 400); x.pasa(150 * DIA); assert.equal((await api("a@x.mx", "salas")).s, 403); assert.equal((await api(P, "grupo")).s, 403); });
+
+test("rol de administrador", () => {
+  for (const u of [{ appMetadata: { roles: ["admin"] } }, { appMetadata: { roles: ["Admin "] } }, { appMetadata: { roles: ["x, admin"] } }, { role: "admin" }]) assert.equal(esAdmin(u), true);
+  for (const u of [null, {}, { appMetadata: { roles: ["administrador"] } }, { userMetadata: { roles: ["admin"], role: "admin" }, appMetadata: {} }]) assert.equal(esAdmin(u), false);
+});
