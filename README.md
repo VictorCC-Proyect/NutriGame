@@ -11,4 +11,4 @@ Simulador clínico de nutrición con cuentas, clases en vivo y tareas.
 En Netlify → Identity → Users, abre tu usuario y agrega el rol `admin`. Con eso aparece el panel para crear códigos en “Mi cuenta”.
 
 ## Publicar
-El repositorio es privado y el plan gratis de Netlify sólo publica lo que aprueba el dueño: cada cambio llega como Pull Request y se publica al tocar **Squash and merge** en GitHub.
+Cada cambio en la rama `main` se publica solo en Netlify. El plan gratis exige que el repositorio sea público para publicar cambios que no sube directamente el dueño.
